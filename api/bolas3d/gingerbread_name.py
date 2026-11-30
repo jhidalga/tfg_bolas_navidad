@@ -1372,7 +1372,61 @@ def plan_sin_texto(fig, args, font_path):
         return []
     plan = plan_generic(fig, args, font_path, ["MMMMMM"], False)
     rects, cx, cy, free, n, decor, zones = plan.gap
+    for key, items in DISENO_SIN_TEXTO.items():
+        if fig.name.lower().startswith(key):
+            r = _poner_diseno(fig, free, n, decor, zones, cx, cy, items)
+            if r:
+                return r
     return _columna_botones(fig, free, n, decor, zones, cx, cy)
+
+
+# Diseno propio de cada figura para cuando no lleva nombre: (pieza_molde, dx, dy) respecto al centro del hueco.
+DISENO_SIN_TEXTO = {
+    # guirnalda de luces: 5 puntos colgando en curva
+    "christmas": [(10, -11, 2.2), (10, -5.5, -0.8), (10, 0, -2.0), (10, 5.5, -0.8), (10, 11, 2.2)],
+    # regalo: copo en el centro y un punto a cada lado
+    "santas": [(1, 0, 0), (2, -8.5, 0), (2, 8.5, 0)],
+    # estrella grande con dos pequenas a los lados
+    "xmas": [(2, 0, 0), (4, -8.5, 0), (4, 8.5, 0)],
+    # calcetin de punto: cinco puntos como la cara del cinco de un dado
+    "stocking": [(1, -3.4, 3.2), (1, 3.4, 3.2), (1, 0, 0), (1, -3.4, -3.2), (1, 3.4, -3.2)],
+    # oso con chaqueta: tres botones en vertical
+    "bear": [(8, 0, 3.9), (8, 0, 0), (8, 0, -3.9)],
+    # estrella central rodeada de cuatro puntos
+    "star": [(12, 0, 0), (2, -6.5, 0), (2, 6.5, 0), (2, 0, 5.3), (2, 0, -5.3)],
+    # manchas de cervatillo en triangulo
+    "reindeer": [(1, -3.5, 2.0), (4, 3.5, 2.8), (9, 0, -2.8)],
+}
+
+
+def _poner_diseno(fig, free, n, decor, zones, cx, cy, items):
+    """Coloca un diseno (lista de (pieza, dx, dy)) en el hueco del nombre, moviendolo un poco si choca."""
+    dec = dict(decor)
+    if any(i not in dec for i, _, _ in items):
+        return []
+    P = _integral(free, n)
+    otros = [d for d in decor if d[0] not in {i for i, _, _ in items}]
+
+    def libre(i, x, y):
+        b = dec[i]
+        w, h = b[2] - b[0], b[3] - b[1]
+        if not _rect_free(P, n, x - w / 2 - 0.6, y - h / 2 - 0.6, x + w / 2 + 0.6, y + h / 2 + 0.6):
+            return False
+        for j, d in otros:
+            if not (x + w / 2 + 1.2 < d[0] or x - w / 2 - 1.2 > d[2] or y + h / 2 + 1.2 < d[1] or y - h / 2 - 1.2 > d[3]):
+                return False
+        return not any(not (x + w / 2 < z[0] or x - w / 2 > z[2] or y + h / 2 < z[1] or y - h / 2 > z[3]) for z in zones)
+
+    for sx in (0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6):
+        for sy in (0, 1, -1, 2, -2, 3, -3):
+            if all(libre(i, cx + sx + dx, cy + sy + dy) for i, dx, dy in items):
+                out = []
+                for i, dx, dy in items:
+                    b = dec[i]
+                    t = fig.comps[i]["t"]
+                    out.append((i, t[0] + (cx + sx + dx - (b[0] + b[2]) / 2), t[1] + (cy + sy + dy - (b[1] + b[3]) / 2)))
+                return out
+    return []
 
 
 def _columna_botones(fig, free, n, decor, zones, cx, cy):
