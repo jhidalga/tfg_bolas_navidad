@@ -1384,6 +1384,72 @@ def _corazon(x, y, w):
     return [(x + px * k, y + (py - 2.5) * k) for px, py in pts]
 
 
+def _rayas(x, y, w=14.0, h=1.7, paso=3.8, n=3):
+    """Rayas horizontales de punto de lana."""
+    out = []
+    for k in range(n):
+        yc = y + (k - (n - 1) / 2) * paso
+        out.append([(x - w / 2, yc - h / 2), (x + w / 2, yc - h / 2), (x + w / 2, yc + h / 2), (x - w / 2, yc + h / 2)])
+    return out
+
+
+def _zigzag(x, y, w=14.0, pico=2.2, grosor=1.7, picos=4):
+    """Franja en zigzag, tipica de los calcetines de lana."""
+    pts = [(x - w / 2 + w * k / (2 * picos), y + (pico if k % 2 else -pico)) for k in range(2 * picos + 1)]
+    arriba = [(px, py + grosor / 2) for px, py in pts]
+    abajo = [(px, py - grosor / 2) for px, py in pts]
+    return [arriba + abajo[::-1]]
+
+
+def _rombos(x, y, w=4.6, h=6.4, sep=1.0, n=3):
+    """Hilera de rombos, el dibujo argyle de los calcetines."""
+    out = []
+    for k in range(n):
+        xc = x + (k - (n - 1) / 2) * (w + sep)
+        out.append([(xc - w / 2, y), (xc, y + h / 2), (xc + w / 2, y), (xc, y - h / 2)])
+    return out
+
+
+def _arbolito(x, y, w=10.0, h=14.0):
+    """Arbolito de Navidad con tronco y estrellita: tres pisos de triangulos."""
+    k = w / 10.0
+    out = []
+    for semi, base, alto in [(2.6, 1.2, 3.6), (3.8, -1.6, 4.0), (5.0, -4.6, 4.4)]:
+        out.append([(-semi, base), (semi, base), (0, base + alto)])
+    out.append([(-0.9, -7.6), (0.9, -7.6), (0.9, -4.6), (-0.9, -4.6)])
+    st = []
+    for j in range(10):
+        r = 1.5 if j % 2 == 0 else 0.65
+        a = math.pi / 2 + j * math.pi / 5
+        st.append((r * math.cos(a), 6.0 + r * math.sin(a)))
+    out.append(st)
+    return [[(x + px * k, y + py * k + 0.8 * k) for px, py in c] for c in out]
+
+
+def _campana(x, y, k=1.0):
+    """Campana: cuerpo acampanado, borde y badajo."""
+    mitad = [(1.4 + 3.4 * (j / 12) ** 1.8, 4.2 - 7.4 * (j / 12)) for j in range(13)]
+    cuerpo = list(mitad) + [(-px, py) for px, py in reversed(mitad)]
+    arriba = [(-0.8, 4.2), (-0.8, 5.0), (0.8, 5.0), (0.8, 4.2)]
+    borde = [(-5.4, -3.6), (5.4, -3.6), (5.4, -4.5), (-5.4, -4.5)]
+    badajo = [(1.25 * math.cos(2 * math.pi * j / 16), -6.4 + 1.25 * math.sin(2 * math.pi * j / 16)) for j in range(16)]
+    return [[(x + px * k, y + (py + 0.6) * k) for px, py in c] for c in (cuerpo, arriba, borde, badajo)]
+
+
+def _regalo(x, y, w=9.0):
+    """Paquete de regalo: cuatro cuadros separados por la cinta y un lazo."""
+    m, c = w / 2, 0.9
+    cuadros = [(-m, c, -c, m), (c, c, m, m), (-m, -m, -c, -c), (c, -m, m, -c)]
+    out = [[(x + a, y + b), (x + a2, y + b), (x + a2, y + b2), (x + a, y + b2)] for a, b, a2, b2 in cuadros]
+    lazo1 = [(x, y + m + 0.5), (x - 3.4, y + m + 3.2), (x - 3.6, y + m + 0.6)]
+    lazo2 = [(x, y + m + 0.5), (x + 3.4, y + m + 3.2), (x + 3.6, y + m + 0.6)]
+    return out + [lazo1, lazo2]
+
+
+CALCETIN_DISENO = "regalo"      # None = liso; o "regalo", "arbol", "campana", "baston", "rayas", "zigzag", "rombos"
+CALCETIN_MEDIDAS = {"arbol": (10.5, 15.0), "campana": (11.0, 13.0), "regalo": (11.0, 13.0), "baston": (11.5, 18.0), "rayas": (14.0, 9.5), "zigzag": (14.0, 7.0), "rombos": (17.0, 6.4)}
+
+
 def _baston(x, y, tall=9.0, r=3.0, ancho=2.5, trozos=6, hueco=0.9):
     """Baston de caramelo centrado en (x, y): gancho arriba y las rayas como trozos separados. -> [contorno, ...] en mm"""
     L_arco = math.pi * r
@@ -1413,6 +1479,10 @@ def _baston(x, y, tall=9.0, r=3.0, ancho=2.5, trozos=6, hueco=0.9):
     return [[(px - ox + x, py - oy + y) for px, py in c] for c in res]
 
 
+CALCETIN_FORMAS = {"arbol": _arbolito, "campana": _campana, "regalo": _regalo, "baston": lambda x, y: _baston(x, y, 11.5, 3.6, 3.0, 8), "rayas": _rayas, "zigzag": _zigzag,
+                   "rombos": _rombos}
+
+
 def _hueco_libre(free, n, decor, zones, cx, cy, w, h):
     """Sitio libre mas cercano a (cx, cy) donde cabe un rectangulo w x h sin tocar ningun adorno."""
     P = _integral(free, n)
@@ -1440,11 +1510,13 @@ def plan_sin_texto(fig, args, font_path):
     plan = plan_generic(fig, args, font_path, ["MMMMMM"], False)
     rects, cx, cy, free, n, decor, zones = plan.gap
     fig.polis = []
-    if fig.name.lower().startswith("stocking"):      # un corazon propio, no hay ningun adorno parecido que copiar
-        pos = _hueco_libre(free, n, decor, zones, cx, cy, 11.5, 18.0)
-        if pos:
-            fig.polis = _baston(pos[0], pos[1], 11.5, 3.6, 3.0, 8)
-            return []
+    if fig.name.lower().startswith("stocking"):      # el calcetin sin texto va liso salvo que se elija un dibujo
+        if CALCETIN_DISENO:
+            w_, h_ = CALCETIN_MEDIDAS[CALCETIN_DISENO]
+            pos = _hueco_libre(free, n, decor, zones, cx, cy, w_, h_)
+            if pos:
+                fig.polis = CALCETIN_FORMAS[CALCETIN_DISENO](pos[0], pos[1])
+        return []
     for key, items in DISENO_SIN_TEXTO.items():
         if fig.name.lower().startswith(key):
             r = _poner_diseno(fig, free, n, decor, zones, cx, cy, items)
