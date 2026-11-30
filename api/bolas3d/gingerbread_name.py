@@ -1058,7 +1058,6 @@ def _relocate_decor(fig, free, n, decor, removed, rects, cx, cy, zones=()):
 
 
 # figuras que se rellenan con adornos extra: (cuantos como maximo, tamano de las copias)
-GAP_FILL = {"stocking": (9, "mix", (5.0, 10.0))}     # sin nombre: (copias, tipo, ensanche del hueco en mm)
 EXTRA_DECOR = {"stocking": (4, "small"), "reindeer": (2, "big")}
 # zonas donde NO se colocan adornos movidos ni extras (cara y cuernos del reno): (x0, y0, x1, y1)
 NO_PLACE_ZONES = {"reindeer": [(-34.0, 9.0, 8.0, 46.0)]}
@@ -1373,14 +1372,40 @@ def plan_sin_texto(fig, args, font_path):
         return []
     plan = plan_generic(fig, args, font_path, ["MMMMMM"], False)
     rects, cx, cy, free, n, decor, zones = plan.gap
-    kind, cnt, grow = "small", 6, True
-    for key, (c_, k) in EXTRA_DECOR.items():
-        if fig.name.lower().startswith(key):
-            kind = k
-    for key, (c_, k, g) in GAP_FILL.items():
-        if fig.name.lower().startswith(key):
-            kind, cnt, grow = k, c_, g
-    return _add_extras(fig, free, n, decor, [], {}, rects, cx, cy, cnt, kind, zones, gap=grow)
+    return _columna_botones(fig, free, n, decor, zones, cx, cy)
+
+
+def _columna_botones(fig, free, n, decor, zones, cx, cy):
+    """Sin nombre: tres puntos en vertical (como los botones de una chaqueta) en el centro del hueco del nombre.
+    Usa de molde el punto redondo mas pequeno de la propia figura. -> [(pieza_origen, x, y)]"""
+    redondos = []
+    for i, b in decor:
+        w, h = b[2] - b[0], b[3] - b[1]
+        if 1.8 <= w <= 3.6 and 0.85 <= w / h <= 1.18:
+            redondos.append((abs(w - 3.0), i, b))
+    if not redondos:
+        return []
+    _, i, b = min(redondos)
+    w, h = b[2] - b[0], b[3] - b[1]
+    ox, oy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+    t = fig.comps[i]["t"]
+    P = _integral(free, n)
+    paso = 3.9
+
+    def libre(x, y):
+        if not _rect_free(P, n, x - w / 2 - 0.8, y - h / 2 - 0.8, x + w / 2 + 0.8, y + h / 2 + 0.8):
+            return False
+        for j, d in decor:
+            if not (x + w / 2 + 1.5 < d[0] or x - w / 2 - 1.5 > d[2] or y + h / 2 + 1.5 < d[1] or y - h / 2 - 1.5 > d[3]):
+                return False
+        return not any(not (x + w / 2 < z[0] or x - w / 2 > z[2] or y + h / 2 < z[1] or y - h / 2 > z[3]) for z in zones)
+
+    for dx in (0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6, 8, -8):
+        for dy in (0, 1, -1, 2, -2):
+            pts = [(cx + dx, cy + dy + k * paso) for k in (-1, 0, 1)]
+            if all(libre(x, y) for x, y in pts):
+                return [(i, t[0] + (x - ox), t[1] + (y - oy)) for x, y in pts]
+    return []
 
 
 def apply_plan(fig, plan, text, args_name_font_size=None):
