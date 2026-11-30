@@ -1365,6 +1365,13 @@ def _sin_giro(mesh, rot):
     return nuevo, tris
 
 
+def _quitar_sin_texto(fig):
+    for key, lst in QUITAR_SIN_TEXTO.items():
+        if fig.name.lower().startswith(key):
+            return list(lst)
+    return []
+
+
 def plan_sin_texto(fig, args, font_path):
     """Sin nombre: calcula donde iria un nombre normal y rellena ese hueco con copias de los adornos.
     -> lista [(pieza_origen, x, y)] (puede ir vacia). No toca nada mas de la figura."""
@@ -1388,9 +1395,9 @@ DISENO_SIN_TEXTO = {
     "santas": [(1, 0, 0), (2, -8.5, 0), (2, 8.5, 0)],
     # estrella grande con dos pequenas a los lados
     "xmas": [(2, 0, 0), (4, -8.5, 0), (4, 8.5, 0)],
-    # calcetin de punto: cinco puntos como la cara del cinco de un dado
-    "stocking": [(1, -3.4, 3.2), (1, 3.4, 3.2), (1, 0, 0), (1, -3.4, -3.2), (1, 3.4, -3.2)],
-    # oso con chaqueta: tres botones en vertical
+    # calcetin: otro acebo con sus bayas en la parte baja de la pierna, haciendo pareja con el de arriba
+    "stocking": [(6, 1.5, 3.0), (1, -1.4, -2.65), (3, -4.05, 0.8)],
+    # oso con chaqueta: tres botones en vertical (se quitan sus dos puntos sueltos para que no estorben)
     "bear": [(8, 0, 3.9), (8, 0, 0), (8, 0, -3.9)],
     # estrella central rodeada de cuatro puntos
     "star": [(12, 0, 0), (2, -6.5, 0), (2, 6.5, 0), (2, 0, 5.3), (2, 0, -5.3)],
@@ -1399,13 +1406,21 @@ DISENO_SIN_TEXTO = {
 }
 
 
+# figuras en las que el diseno no puede pisar ningun adorno (ni los moldes) y se busca el sitio libre mas cercano
+DISENO_ESTRICTO = ("stocking", "bear")
+# adornos sueltos que se quitan cuando no hay nombre
+QUITAR_SIN_TEXTO = {"bear": [8, 9]}
+
+
 def _poner_diseno(fig, free, n, decor, zones, cx, cy, items):
     """Coloca un diseno (lista de (pieza, dx, dy)) en el hueco del nombre, moviendolo un poco si choca."""
     dec = dict(decor)
     if any(i not in dec for i, _, _ in items):
         return []
     P = _integral(free, n)
-    otros = [d for d in decor if d[0] not in {i for i, _, _ in items}]
+    estricto = any(fig.name.lower().startswith(k) for k in DISENO_ESTRICTO)
+    quitar = set(_quitar_sin_texto(fig))
+    otros = [d for d in decor if d[0] not in quitar and (estricto or d[0] not in {i for i, _, _ in items})]
 
     def libre(i, x, y):
         b = dec[i]
@@ -1417,8 +1432,11 @@ def _poner_diseno(fig, free, n, decor, zones, cx, cy, items):
                 return False
         return not any(not (x + w / 2 < z[0] or x - w / 2 > z[2] or y + h / 2 < z[1] or y - h / 2 > z[3]) for z in zones)
 
-    for sx in (0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6):
-        for sy in (0, 1, -1, 2, -2, 3, -3):
+    rng = [(sx, sy) for sx in range(-9, 10) for sy in range(-16, 17)] if estricto else \
+        [(sx, sy) for sx in (0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6) for sy in (0, 1, -1, 2, -2, 3, -3)]
+    rng.sort(key=lambda a: a[0] ** 2 + a[1] ** 2)
+    for sx, sy in rng:
+        if True:
             if all(libre(i, cx + sx + dx, cy + sy + dy) for i, dx, dy in items):
                 out = []
                 for i, dx, dy in items:
@@ -1594,6 +1612,7 @@ def preview_sin_texto(argv):
     """Vista previa sin nombre: copias de adornos como desplazamientos relativos a la pieza origen."""
     fig, adds = _sin_texto_fig(argv)
     return {"adds": [(s_, x - fig.comps[s_]["t"][0], y - fig.comps[s_]["t"][1]) for s_, x, y in adds],
+            "removed": _quitar_sin_texto(fig) if adds else [],
             "figure": os.path.splitext(os.path.basename(argv[0]))[0]}
 
 
@@ -1602,7 +1621,7 @@ def main_sin_texto(argv, out_path):
     fig, adds = _sin_texto_fig(argv)
     for src, x, y in adds:
         fig.clone(src, x, y)
-    fig.delete([fig.text_idx])
+    fig.delete([fig.text_idx] + (_quitar_sin_texto(fig) if adds else []))
     fig.save(out_path)
 
 
