@@ -111,10 +111,10 @@ export default function DetallesProducto() {
     const modelo = modelosSel[activo] || modeloBase;
     const nombreModelo = claveFigura(producto?.modelos?.find((m: any) => m.id === modelo)?.nombre, producto?.nombre);
 
-    // Vista previa en vivo: espera 500 ms desde la ultima tecla y pide la imagen a la API
+    // Vista previa en vivo (sin texto sale la bola lisa con adornos, no la foto con 'Ana'): espera 500 ms desde la ultima tecla y pide la imagen a la API
     useEffect(() => {
         const texto = textoActivo.trim();
-        if (!producto?.personalizable || !texto || !nombreModelo) {
+        if (!producto?.personalizable || !nombreModelo) {
             setVistaPrevia(null);
             setCargandoPrevia(false);
             return;
