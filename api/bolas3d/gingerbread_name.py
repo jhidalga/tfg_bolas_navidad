@@ -1384,6 +1384,35 @@ def _corazon(x, y, w):
     return [(x + px * k, y + (py - 2.5) * k) for px, py in pts]
 
 
+def _baston(x, y, tall=9.0, r=3.0, ancho=2.5, trozos=6, hueco=0.9):
+    """Baston de caramelo centrado en (x, y): gancho arriba y las rayas como trozos separados. -> [contorno, ...] en mm"""
+    L_arco = math.pi * r
+    total = tall + L_arco
+
+    def punto(sv):          # (x, y, direccion) a lo largo de la linea central
+        if sv <= tall:
+            return 0.0, sv, (0.0, 1.0)
+        a = (sv - tall) / r          # radianes recorridos en el gancho
+        ang = math.pi - a
+        return r + r * math.cos(ang), tall + r * math.sin(ang), (math.sin(a), math.cos(a))
+
+    res = []
+    paso = total / trozos
+    for k in range(trozos):
+        s0, s1 = k * paso + (hueco / 2 if k else 0), (k + 1) * paso - (hueco / 2 if k < trozos - 1 else 0)
+        m = max(3, int((s1 - s0) / 0.5))
+        izq, der = [], []
+        for j in range(m + 1):
+            px, py, (dx, dy) = punto(s0 + (s1 - s0) * j / m)
+            izq.append((px - dy * ancho / 2, py + dx * ancho / 2))
+            der.append((px + dy * ancho / 2, py - dx * ancho / 2))
+        res.append(izq + der[::-1])
+    xs = [p[0] for c in res for p in c]
+    ys = [p[1] for c in res for p in c]
+    ox, oy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    return [[(px - ox + x, py - oy + y) for px, py in c] for c in res]
+
+
 def _hueco_libre(free, n, decor, zones, cx, cy, w, h):
     """Sitio libre mas cercano a (cx, cy) donde cabe un rectangulo w x h sin tocar ningun adorno."""
     P = _integral(free, n)
@@ -1412,9 +1441,9 @@ def plan_sin_texto(fig, args, font_path):
     rects, cx, cy, free, n, decor, zones = plan.gap
     fig.polis = []
     if fig.name.lower().startswith("stocking"):      # un corazon propio, no hay ningun adorno parecido que copiar
-        pos = _hueco_libre(free, n, decor, zones, cx, cy, 9.0, 8.2)
+        pos = _hueco_libre(free, n, decor, zones, cx, cy, 11.5, 18.0)
         if pos:
-            fig.polis = [_corazon(pos[0], pos[1], 9.0)]
+            fig.polis = _baston(pos[0], pos[1], 11.5, 3.6, 3.0, 8)
             return []
     for key, items in DISENO_SIN_TEXTO.items():
         if fig.name.lower().startswith(key):
