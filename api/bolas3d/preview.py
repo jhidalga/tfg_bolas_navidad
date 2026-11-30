@@ -63,7 +63,7 @@ def _meta(stem):
 def _componer(fichero, nombre):
     if not nombre:  # sin nombre: la figura con el hueco del texto relleno de adornos
         a = _g.preview_sin_texto([os.path.join(AQUI, "models", fichero), "A", "--font", FUENTE])
-        r = {"figure": a["figure"], "removed": a["removed"], "moves": {}, "adds": a["adds"], "groups": []}
+        r = {"figure": a["figure"], "removed": a["removed"], "moves": {}, "adds": a["adds"], "groups": a["groups"]}
     else:
         r = _g.preview_plan([os.path.join(AQUI, "models", fichero), nombre, "--font", FUENTE])
     meta = _meta(r["figure"]); sc = meta["scale"]

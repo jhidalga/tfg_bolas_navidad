@@ -1372,6 +1372,37 @@ def _quitar_sin_texto(fig):
     return []
 
 
+def _corazon(x, y, w):
+    """Contorno de un corazon de ancho w centrado en (x, y), en mm."""
+    pts = []
+    for k in range(48):
+        t = 2 * math.pi * k / 48
+        px = 16 * math.sin(t) ** 3
+        py = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        pts.append((px, py))
+    k = w / 32.0
+    return [(x + px * k, y + (py - 2.5) * k) for px, py in pts]
+
+
+def _hueco_libre(free, n, decor, zones, cx, cy, w, h):
+    """Sitio libre mas cercano a (cx, cy) donde cabe un rectangulo w x h sin tocar ningun adorno."""
+    P = _integral(free, n)
+
+    def ok(x, y):
+        if not _rect_free(P, n, x - w / 2 - 0.8, y - h / 2 - 0.8, x + w / 2 + 0.8, y + h / 2 + 0.8):
+            return False
+        for j, d in decor:
+            if not (x + w / 2 + 1.5 < d[0] or x - w / 2 - 1.5 > d[2] or y + h / 2 + 1.5 < d[1] or y - h / 2 - 1.5 > d[3]):
+                return False
+        return not any(not (x + w / 2 < z[0] or x - w / 2 > z[2] or y + h / 2 < z[1] or y - h / 2 > z[3]) for z in zones)
+
+    rng = sorted(((sx, sy) for sx in range(-14, 15) for sy in range(-20, 21)), key=lambda a: a[0] ** 2 + a[1] ** 2)
+    for sx, sy in rng:
+        if ok(cx + sx, cy + sy):
+            return cx + sx, cy + sy
+    return None
+
+
 def plan_sin_texto(fig, args, font_path):
     """Sin nombre: calcula donde iria un nombre normal y rellena ese hueco con copias de los adornos.
     -> lista [(pieza_origen, x, y)] (puede ir vacia). No toca nada mas de la figura."""
@@ -1379,6 +1410,12 @@ def plan_sin_texto(fig, args, font_path):
         return []
     plan = plan_generic(fig, args, font_path, ["MMMMMM"], False)
     rects, cx, cy, free, n, decor, zones = plan.gap
+    fig.polis = []
+    if fig.name.lower().startswith("stocking"):      # un corazon propio, no hay ningun adorno parecido que copiar
+        pos = _hueco_libre(free, n, decor, zones, cx, cy, 9.0, 8.2)
+        if pos:
+            fig.polis = [_corazon(pos[0], pos[1], 9.0)]
+            return []
     for key, items in DISENO_SIN_TEXTO.items():
         if fig.name.lower().startswith(key):
             r = _poner_diseno(fig, free, n, decor, zones, cx, cy, items)
@@ -1395,8 +1432,6 @@ DISENO_SIN_TEXTO = {
     "santas": [(1, 0, 0), (2, -8.5, 0), (2, 8.5, 0)],
     # estrella grande con dos pequenas a los lados
     "xmas": [(2, 0, 0), (4, -8.5, 0), (4, 8.5, 0)],
-    # calcetin: otro acebo con sus bayas en la parte baja de la pierna, haciendo pareja con el de arriba
-    "stocking": [(6, 1.5, 3.0), (1, -1.4, -2.65), (3, -4.05, 0.8)],
     # oso con chaqueta: tres botones en vertical (se quitan sus dos puntos sueltos para que no estorben)
     "bear": [(8, 0, 3.9), (8, 0, 0), (8, 0, -3.9)],
     # estrella central rodeada de cuatro puntos
@@ -1612,6 +1647,7 @@ def preview_sin_texto(argv):
     """Vista previa sin nombre: copias de adornos como desplazamientos relativos a la pieza origen."""
     fig, adds = _sin_texto_fig(argv)
     return {"adds": [(s_, x - fig.comps[s_]["t"][0], y - fig.comps[s_]["t"][1]) for s_, x, y in adds],
+            "groups": [(poly, []) for poly in getattr(fig, "polis", [])],
             "removed": _quitar_sin_texto(fig) if adds else [],
             "figure": os.path.splitext(os.path.basename(argv[0]))[0]}
 
@@ -1621,6 +1657,12 @@ def main_sin_texto(argv, out_path):
     fig, adds = _sin_texto_fig(argv)
     for src, x, y in adds:
         fig.clone(src, x, y)
+    for poly in getattr(fig, "polis", []):
+        src = _smallest_white(fig)
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+        px, py = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        fig.clone(src, px, py, "Adorno")
+        fig.set_mesh(len(fig.comps) - 1, *extrude(group_contours([poly]), -0.35, 0.35, px, py))
     fig.delete([fig.text_idx] + (_quitar_sin_texto(fig) if adds else []))
     fig.save(out_path)
 
