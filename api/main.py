@@ -77,10 +77,8 @@ _MENSAJE_NO_ANULAR = {
 MAX_ESPACIOS_NOMBRE = 2  # 3 palabras
 
 def _error_nombre_bola(nombre: str, personalizable: bool):
-    """Texto del error si el nombre de la bola no vale, o None. Como maximo 3 palabras y no puede ir vacio."""
+    """Texto del error si el nombre de la bola no vale, o None. Como maximo 3 palabras. Puede ir vacio: la bola sale lisa, sin nombre."""
     n = re.sub(r"\s+", " ", (nombre or "").strip())
-    if personalizable and (not n or n == "Sin texto"):
-        return "Escribe el nombre de la bola"
     if n.count(" ") > MAX_ESPACIOS_NOMBRE:
         return f"El nombre puede tener como maximo 3 palabras"
     return None
@@ -288,17 +286,17 @@ def _limitar(request: Request, nombre: str, maximo: int, segundos: int):
 
 def _respuesta_3mf_pedido(pedido_id: str, detalles: list, detalle: Optional[str] = None):
     """Un 3MF suelto (si se da el id de la linea) o un zip con todas las bolas con nombre del pedido."""
-    lineas = [d for d in detalles if d.get("personalizacion") and d["personalizacion"] != "Sin texto"]
+    lineas = [{**d, "personalizacion": _texto_bola(d)} for d in detalles if _nombrada(d)]
     try:
         if detalle:
             fila = next((d for d in lineas if str(d.get("id")) == str(detalle)), None)
             if not fila:
-                raise HTTPException(status_code=404, detail="Esa linea no tiene nombre o no existe")
+                raise HTTPException(status_code=404, detail="Esa linea no existe o no se imprime")
             datos = generar_3mf(fila["modelo"], fila["personalizacion"])
             return Response(content=datos, media_type="model/3mf",
                             headers={"Content-Disposition": f'attachment; filename="{nombre_fichero(fila["modelo"], fila["personalizacion"])}"'})
         if not lineas:
-            raise HTTPException(status_code=404, detail="El pedido no tiene bolas con nombre")
+            raise HTTPException(status_code=404, detail="El pedido no tiene bolas que imprimir")
         datos = zip_pedido([(d["modelo"], d["personalizacion"], d.get("cantidad") or 1) for d in lineas])
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
@@ -335,8 +333,8 @@ def _cola_impresion(pedidos: list, solo_faltan: bool = True):
     grupos = {}
     for p in pedidos:
         for d in p.get("detalles_pedido") or []:
-            nombre = d.get("personalizacion")
-            if not nombre or nombre == "Sin texto":
+            nombre = _texto_bola(d)
+            if not _nombrada(d):
                 continue
             cant = _faltan(d, solo_faltan)
             if cant <= 0:
@@ -742,7 +740,7 @@ if MODO_PRUEBA:
         return {"mensaje": "Pedido procesado correctamente", "pedido_id": pedido["id"]}
 
     def _revisar_prueba(ped):
-        nombradas = [d for d in ped["detalles_pedido"] if d.get("personalizacion") and d["personalizacion"] != "Sin texto"]
+        nombradas = [d for d in ped["detalles_pedido"] if _nombrada(d)]
         if ped["estado"] == "Pendiente" and nombradas and all((d.get("hechas") or 0) >= (d.get("cantidad") or 1) for d in nombradas):
             ped["estado"] = "Completado"
         return ped["estado"]
@@ -890,7 +888,7 @@ if MODO_PRUEBA:
         if error:
             raise HTTPException(status_code=400, detail=error)
         p["detalles_pedido"].append({"id": f"n{len(p['detalles_pedido'])}{abs(hash(nombre)) % 10**5}", "producto_id": datos.producto_id, "modelo": datos.modelo, "color": datos.color,
-                                     "personalizacion": nombre, "precio_unitario": prod["precio"], "cantidad": datos.cantidad, "hechas": 0,
+                                     "personalizacion": nombre or "Sin texto", "precio_unitario": prod["precio"], "cantidad": datos.cantidad, "hechas": 0,
                                      "productos": {"nombre": prod["nombre"], "modelos": prod["modelos"]}})
         p["total"] = sum(x["precio_unitario"] * (x.get("cantidad") or 1) for x in p["detalles_pedido"])
         return {"mensaje": "Bola añadida", "total": p["total"], "estado": _tras_cambiar_prueba(p, True)}
@@ -922,7 +920,7 @@ if MODO_PRUEBA:
             error = _error_nombre_bola(nombre, True)
             if error:
                 raise HTTPException(status_code=400, detail=error)
-            cambios["personalizacion"] = nombre
+            cambios["personalizacion"] = nombre or "Sin texto"
         if datos.cantidad is not None:
             cambios["cantidad"] = datos.cantidad
         if not cambios:
@@ -1511,7 +1509,7 @@ if MODO_PRUEBA:
                         headers={"Content-Disposition": f'attachment; filename="{nombre_fichero(modelo, nombre)}"'})
 
 @app.get("/api/preview")
-def vista_previa_bola(modelo: str, nombre: str, request: Request):
+def vista_previa_bola(request: Request, modelo: str, nombre: str = ""):
     """Imagen PNG de la bola con el nombre puesto. Es publica porque la usa el cliente antes de comprar."""
     _limitar(request, "preview", 120, 60)
     if len(modelo) > 80 or len(nombre) > 60:
@@ -1559,8 +1557,15 @@ def _pedidos_para_cola(authorization: Optional[str], estado: str, pago: str = "t
     return _filtrar_pago(datos, pago)
 
 
+def _texto_bola(d: dict) -> str:
+    """El nombre que lleva la bola, o vacio si va lisa (Sin texto)."""
+    t = d.get("personalizacion") or ""
+    return "" if t == "Sin texto" else str(t)
+
+
 def _nombrada(d: dict) -> bool:
-    return bool(d.get("personalizacion")) and d["personalizacion"] != "Sin texto"
+    """Si la bola se imprime: con nombre o lisa. Solo se ignora una figura que no se reconoce."""
+    return bool(_texto_bola(d)) or bool(figura_para(d.get("modelo") or ""))
 
 
 def _revisar_completado(cs, pedido_id: str):
@@ -2164,7 +2169,7 @@ def editar_bola_admin(pedido_id: str, detalle_id: str, datos: EdicionBola, autho
             error = _error_nombre_bola(nombre, True)
             if error:
                 raise HTTPException(status_code=400, detail=error)
-            cambios["personalizacion"] = nombre
+            cambios["personalizacion"] = nombre or "Sin texto"
         if datos.cantidad is not None:
             cambios["cantidad"] = datos.cantidad
         if not cambios:

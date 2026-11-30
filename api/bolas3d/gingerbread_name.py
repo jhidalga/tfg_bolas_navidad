@@ -623,7 +623,7 @@ class Figure:
         self.parts = [self.parts[i] for i in keep]
         for n, c in enumerate(self.comps, 1):
             c["mesh"] = n
-        self.text_idx = [i for i, p in enumerate(self.parts) if p["text"]][0]
+        self.text_idx = next((i for i, p in enumerate(self.parts) if p["text"]), None)
         self._mesh_cache = {}
 
     def set_text_info(self, text, size, faces):
@@ -662,6 +662,7 @@ class Plan:
         self.font_size = NAME_FONT_SIZE
         self.summary = ""
         self.legacy = False     # True: figura Gingerbread (botones y rayas de brazos)
+        self.gap = None         # datos del hueco del nombre (para rellenarlo si no hay texto)
 
 
 def build_lines(font_path, lines, size, xscale=1.0):
@@ -1057,6 +1058,7 @@ def _relocate_decor(fig, free, n, decor, removed, rects, cx, cy, zones=()):
 
 
 # figuras que se rellenan con adornos extra: (cuantos como maximo, tamano de las copias)
+GAP_FILL = {"stocking": (9, "mix", (5.0, 10.0))}     # sin nombre: (copias, tipo, ensanche del hueco en mm)
 EXTRA_DECOR = {"stocking": (4, "small"), "reindeer": (2, "big")}
 # zonas donde NO se colocan adornos movidos ni extras (cara y cuernos del reno): (x0, y0, x1, y1)
 NO_PLACE_ZONES = {"reindeer": [(-34.0, 9.0, 8.0, 46.0)]}
@@ -1071,9 +1073,13 @@ def _zones(fig):
     return []
 
 
-def _add_extras(fig, free, n, decor, removed, moved, rects, cx, cy, count, kind="small", zones=()):
-    """Copias de adornos existentes en huecos libres. -> [(pieza_origen, nuevo_x, nuevo_y)]"""
+def _add_extras(fig, free, n, decor, removed, moved, rects, cx, cy, count, kind="small", zones=(), gap=False):
+    """Copias de adornos existentes en huecos libres. -> [(pieza_origen, nuevo_x, nuevo_y)]
+    gap=True: sin nombre; rects es el hueco que habria ocupado el texto y se rellena solo ese hueco."""
     occ = bytearray(free)
+    gw, gh = (gap if isinstance(gap, tuple) else (0.0, 0.0))
+    gaps = [(cx + r[0] - 1.5 - gw, cy + r[1] - 1.5 - gh, cx + r[2] + 1.5 + gw, cy + r[3] + 1.5 + gh)
+            for r in rects] if gap else []
 
     def block(x0, y0, x1, y1, m):
         ix0, iy0 = _to_px(x0 - m, y0 - m)
@@ -1084,7 +1090,8 @@ def _add_extras(fig, free, n, decor, removed, moved, rects, cx, cy, count, kind=
                 occ[row + xx] = 0
 
     for r in rects:
-        block(cx + r[0], cy + r[1], cx + r[2], cy + r[3], 4.0)
+        if not gap:
+            block(cx + r[0], cy + r[1], cx + r[2], cy + r[3], 4.0)
     for z in zones:
         block(z[0], z[1], z[2], z[3], 0)
     cents = [(cx, cy)]
@@ -1099,7 +1106,11 @@ def _add_extras(fig, free, n, decor, removed, moved, rects, cx, cy, count, kind=
         srcs.append((i, b))
     if not srcs:
         return []
-    if kind == "big":      # copos y estrellas, no puntitos
+    if kind == "mix":      # sin nombre: estrellas, copos y puntos alternados
+        srcs = [a for a in srcs if max(a[1][2] - a[1][0], a[1][3] - a[1][1]) <= 14]
+        srcs.sort(key=lambda a: _area(a[1]))
+        srcs = [srcs[i // 2] if i % 2 == 0 else srcs[-1 - i // 2] for i in range(len(srcs))]
+    elif kind == "big":      # copos y estrellas, no puntitos
         srcs = [a for a in srcs if 30 <= _area(a[1]) <= 120 and a[1][2] - a[1][0] <= 12]
         srcs.sort(key=lambda a: -_area(a[1]))
     else:
@@ -1108,6 +1119,7 @@ def _add_extras(fig, free, n, decor, removed, moved, rects, cx, cy, count, kind=
     if not srcs:
         return []
     adds = []
+    mind = 3.6 if gap else 4.5
     for k in range(count):
         best = None
         P = _integral(occ, n)
@@ -1116,14 +1128,17 @@ def _add_extras(fig, free, n, decor, removed, moved, rects, cx, cy, count, kind=
             w, h = b[2] - b[0], b[3] - b[1]
             for gy in range(-46, 47):
                 for gx in range(-46, 47):
+                    if gaps and not any(g[0] <= gx - w / 2 and gx + w / 2 <= g[2] and g[1] <= gy - h / 2
+                                        and gy + h / 2 <= g[3] for g in gaps):
+                        continue
                     if not _rect_free(P, n, gx - w / 2 - 1.0, gy - h / 2 - 1.0, gx + w / 2 + 1.0, gy + h / 2 + 1.0):
                         continue
                     d = min((gx - a) ** 2 + (gy - c) ** 2 for a, c in cents) ** 0.5
                     if best is None or d > best[0]:
                         best = (d, gx, gy, i, b)
-            if best is not None and best[0] >= 4.5:
+            if best is not None and best[0] >= mind:
                 break
-        if best is None or best[0] < 4.5:
+        if best is None or best[0] < mind:
             break
         _, px, py, i, b = best
         w, h = b[2] - b[0], b[3] - b[1]
@@ -1305,6 +1320,7 @@ def plan_generic(fig, args, font_path, lines, multi):
     for key, (cnt, kind) in EXTRA_DECOR.items():
         if fig.name.lower().startswith(key):
             plan.adds = _add_extras(fig, free, n, decor, removed, moved, rects, cx, cy, cnt, kind, zones)
+    plan.gap = (rects, cx, cy, free, n, decor, zones)
     plan.hooves = []
     for key, rad in HOOVES.items():
         if fig.name.lower().startswith(key):
@@ -1348,6 +1364,23 @@ def _sin_giro(mesh, rot):
     M = [rot[0:3], rot[3:6], rot[6:9]]       # mundo = local * M  ->  local = mundo * M^T
     nuevo = [tuple(sum(v[c] * M[r][c] for c in range(3)) for r in range(3)) for v in verts]
     return nuevo, tris
+
+
+def plan_sin_texto(fig, args, font_path):
+    """Sin nombre: calcula donde iria un nombre normal y rellena ese hueco con copias de los adornos.
+    -> lista [(pieza_origen, x, y)] (puede ir vacia). No toca nada mas de la figura."""
+    if fig.name.lower().startswith("gingerbread"):
+        return []
+    plan = plan_generic(fig, args, font_path, ["MMMMMM"], False)
+    rects, cx, cy, free, n, decor, zones = plan.gap
+    kind, cnt, grow = "small", 6, True
+    for key, (c_, k) in EXTRA_DECOR.items():
+        if fig.name.lower().startswith(key):
+            kind = k
+    for key, (c_, k, g) in GAP_FILL.items():
+        if fig.name.lower().startswith(key):
+            kind, cnt, grow = k, c_, g
+    return _add_extras(fig, free, n, decor, [], {}, rects, cx, cy, cnt, kind, zones, gap=grow)
 
 
 def apply_plan(fig, plan, text, args_name_font_size=None):
@@ -1465,6 +1498,33 @@ def preview_plan(argv):
             "messages": list(plan.messages), "summary": plan.summary,
             "figure": os.path.splitext(os.path.basename(args.input))[0],
             "bbox": plan.bbox}
+
+
+def _sin_texto_fig(argv):
+    args = parse_args(argv)
+    font_path = find_font(args.font)
+    try:
+        fig = Figure(args.input)
+        adds = plan_sin_texto(fig, args, font_path)
+    except (ValueError, OSError, zipfile.BadZipFile, KeyError) as e:
+        sys.exit(f"No puedo leer el 3mf: {e}")
+    return fig, adds
+
+
+def preview_sin_texto(argv):
+    """Vista previa sin nombre: copias de adornos como desplazamientos relativos a la pieza origen."""
+    fig, adds = _sin_texto_fig(argv)
+    return {"adds": [(s_, x - fig.comps[s_]["t"][0], y - fig.comps[s_]["t"][1]) for s_, x, y in adds],
+            "figure": os.path.splitext(os.path.basename(argv[0]))[0]}
+
+
+def main_sin_texto(argv, out_path):
+    """3mf sin nombre: se quita la pieza de texto y se rellena su hueco con copias de adornos."""
+    fig, adds = _sin_texto_fig(argv)
+    for src, x, y in adds:
+        fig.clone(src, x, y)
+    fig.delete([fig.text_idx])
+    fig.save(out_path)
 
 
 def main(argv=None):

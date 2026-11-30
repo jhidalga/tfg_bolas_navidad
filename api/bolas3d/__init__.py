@@ -40,7 +40,7 @@ def figura_para(modelo):
 
 def limpiar_nombre(texto):
     t = re.sub(r"\s+", " ", (texto or "")).strip()
-    t = "".join(c for c in t if c.isalpha() or c in " -'.")
+    t = "".join(c for c in t if c.isalpha() or c in "0123456789 -'.")
     return t[:MAX_NOMBRE].strip()
 
 
@@ -50,11 +50,19 @@ def generar_3mf(modelo, nombre):
     if not fichero:
         raise ValueError(f"No reconozco la figura '{modelo}'")
     nombre = limpiar_nombre(nombre)
-    if not nombre:
-        raise ValueError("El nombre esta vacio")
     aqui = os.path.dirname(os.path.abspath(__file__))
     entrada = os.path.join(aqui, "models", fichero)
     fuente = os.path.join(aqui, "fonts", "SantaNorthPole.otf")
+    if not nombre:  # sin nombre: el hueco del texto se rellena con mas adornos de la figura
+        with tempfile.TemporaryDirectory() as tmp:
+            salida = os.path.join(tmp, "salida.3mf")
+            try:
+                _g.main_sin_texto([entrada, "A", "--font", fuente], salida)
+            except SystemExit as e:
+                raise ValueError(str(e.code) if e.code else "No se pudo generar el 3MF")
+            with open(salida, "rb") as f:
+                datos = f.read()
+        return _calcetin_rojo(datos) if fichero == "Stocking.3mf" else datos
     with tempfile.TemporaryDirectory() as tmp:
         salida = os.path.join(tmp, "salida.3mf")
         try:
@@ -87,7 +95,7 @@ def _calcetin_rojo(datos):
 
 
 def nombre_fichero(modelo, nombre, cantidad=1):
-    base = re.sub(r"[^A-Za-z0-9]+", "_", _norm(f"{modelo}_{nombre}")).strip("_")
+    base = re.sub(r"[^A-Za-z0-9]+", "_", _norm(f"{modelo}_{nombre or 'sin_nombre'}")).strip("_")
     return f"{base}_x{cantidad}.3mf" if cantidad and cantidad > 1 else f"{base}.3mf"
 
 

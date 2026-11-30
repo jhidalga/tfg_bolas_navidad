@@ -157,7 +157,6 @@ export default function DetallesPedidoAdmin() {
     const guardarEdicion = async () => {
         if (!edit) return;
         const palabras = edit.nombre.trim().split(/\s+/).filter(Boolean).length;
-        if (!palabras) { Toast.show({ type: 'error', text1: 'Escribe el nombre de la bola' }); return; }
         if (palabras > 3) { Toast.show({ type: 'error', text1: 'El nombre puede tener como máximo 3 palabras' }); return; }
         if (!(await avisarSiPagado())) return;
         const { data: { session } } = await supabase.auth.getSession();
@@ -226,7 +225,7 @@ export default function DetallesPedidoAdmin() {
                     </>
                 ) : null}
                 <Text style={{ fontWeight: 'bold', color: '#334155', marginTop: 10, marginBottom: 6 }}>Nombre de la bola</Text>
-                <TextInput value={edit.nombre} onChangeText={(v) => setEdit({ ...edit, nombre: v })} maxLength={60} placeholder="Máximo 3 palabras"
+                <TextInput value={edit.nombre} onChangeText={(v) => setEdit({ ...edit, nombre: v })} maxLength={60} placeholder="Máximo 3 palabras. Vacío: bola lisa"
                     style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 10, color: '#111827' }} />
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
                     <Text style={{ fontWeight: 'bold', color: '#334155' }}>Cantidad</Text>
@@ -234,10 +233,8 @@ export default function DetallesPedidoAdmin() {
                     <Text style={{ fontWeight: 'bold', color: '#111827' }}>{edit.cantidad}</Text>
                     <Pressable style={chip(false)} onPress={() => setEdit({ ...edit, cantidad: Math.min(50, edit.cantidad + 1) })}><Text style={{ fontWeight: 'bold' }}>+</Text></Pressable>
                 </View>
-                {edit.nombre.trim() ? (
-                    <Image source={{ uri: `${API}/api/preview?modelo=${encodeURIComponent(edit.modelo)}&nombre=${encodeURIComponent(edit.nombre.trim())}` }}
-                        style={{ width: 160, height: 160, backgroundColor: '#fff', borderRadius: 8, marginTop: 10 }} resizeMode="contain" />
-                ) : null}
+                <Image source={{ uri: `${API}/api/preview?modelo=${encodeURIComponent(edit.modelo)}&nombre=${encodeURIComponent(edit.nombre.trim())}` }}
+                    style={{ width: 160, height: 160, backgroundColor: '#fff', borderRadius: 8, marginTop: 10 }} resizeMode="contain" />
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
                     <Pressable disabled={guardando} style={boton('#16a34a')} onPress={guardarEdicion}><Text style={{ color: '#fff', fontWeight: 'bold' }}>{guardando ? 'Guardando...' : edit.linea === 'nueva' ? 'Añadir bola' : 'Guardar cambios'}</Text></Pressable>
                     <Pressable style={boton('#64748b')} onPress={() => setEdit(null)}><Text style={{ color: '#fff', fontWeight: 'bold' }}>Cancelar</Text></Pressable>
@@ -288,14 +285,16 @@ export default function DetallesPedidoAdmin() {
             
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
             {datos.productos && datos.productos.map((prod: any, index: number) => {
-                const nombrada = !!prod.personalizacion && prod.personalizacion !== 'Sin texto';
+                const nombrada = true; // con o sin nombre, la bola se imprime
+                const conNombre = !!prod.personalizacion && prod.personalizacion !== 'Sin texto';
+                const textoBola = conNombre ? prod.personalizacion : '';
                 const hecha = (prod.hechas || 0) >= (prod.cantidad || 1);
 
                 return (
                     <View key={index} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e5e7eb', padding: 12, width: edit?.linea === prod.id ? '100%' : 380, maxWidth: '100%' }}>
                         {nombrada ? (
                             <Image
-                                source={{ uri: `${API}/api/preview?modelo=${encodeURIComponent(prod.modelo)}&nombre=${encodeURIComponent(prod.personalizacion)}` }}
+                                source={{ uri: `${API}/api/preview?modelo=${encodeURIComponent(prod.modelo)}&nombre=${encodeURIComponent(textoBola)}` }}
                                 style={{ width: 110, height: 110, backgroundColor: '#fff', borderRadius: 8 }}
                                 resizeMode="contain"
                             />
@@ -306,12 +305,12 @@ export default function DetallesPedidoAdmin() {
                             <Text style={styles.txtNormalSecundario}>{prod.modelo} · <Text style={styles.txtBold}>{prod.color}</Text></Text>
                             <Text style={styles.txtNormalSecundario}>Cantidad <Text style={styles.txtBold}>{prod.cantidad || 1}</Text> · <Text style={styles.txtBold}>{euros(prod.precio_unitario)}</Text></Text>
 
-                            {nombrada ? (
+                            {conNombre ? (
                                 <View style={styles.badgePersonalizado}>
                                     <Text style={styles.txtBadge}>"{prod.personalizacion}"</Text>
                                 </View>
                             ) : (
-                                <Text style={styles.txtNormal}>Sin personalizar</Text>
+                                <Text style={styles.txtNormal}>Sin texto, bola lisa</Text>
                             )}
 
                             {nombrada ? (
@@ -331,7 +330,7 @@ export default function DetallesPedidoAdmin() {
                                     ) : null}
                                     <Pressable
                                         style={{ backgroundColor: '#2563eb', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8 }}
-                                        onPress={() => descargar3mf(prod.id, `${String(prod.modelo).replace(/[^A-Za-z0-9]+/g, '_')}_${String(prod.personalizacion).replace(/[^A-Za-z0-9]+/g, '_')}.3mf`)}
+                                        onPress={() => descargar3mf(prod.id, `${String(prod.modelo).replace(/[^A-Za-z0-9]+/g, '_')}_${String(textoBola || 'sin_nombre').replace(/[^A-Za-z0-9]+/g, '_')}.3mf`)}
                                     >
                                         <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 12 }}>3MF</Text>
                                     </Pressable>

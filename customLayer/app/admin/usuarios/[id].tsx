@@ -126,7 +126,6 @@ export default function PerfilUsuarioAdmin() {
     const guardarEdicion = async () => {
         if (!edit) return;
         const palabras = edit.nombre.trim().split(/\s+/).filter(Boolean).length;
-        if (!palabras) { Toast.show({ type: 'error', text1: 'Escribe el nombre de la bola' }); return; }
         if (palabras > 3) { Toast.show({ type: 'error', text1: 'El nombre puede tener como máximo 3 palabras' }); return; }
         if (!(await avisarSiPagado(edit.pedido))) return;
         const { data: { session } } = await supabase.auth.getSession();
@@ -174,7 +173,7 @@ export default function PerfilUsuarioAdmin() {
                                                         </>
                                                     ) : null}
                                                     <Text style={{ fontWeight: 'bold', color: '#334155', marginTop: 10, marginBottom: 6 }}>Nombre de la bola</Text>
-                                                    <TextInput value={edit.nombre} onChangeText={(v) => setEdit({ ...edit, nombre: v })} maxLength={60} placeholder="Máximo 3 palabras"
+                                                    <TextInput value={edit.nombre} onChangeText={(v) => setEdit({ ...edit, nombre: v })} maxLength={60} placeholder="Máximo 3 palabras. Vacío: bola lisa"
                                                         style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 10, color: '#111827' }} />
                                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
                                                         <Text style={{ fontWeight: 'bold', color: '#334155' }}>Cantidad</Text>

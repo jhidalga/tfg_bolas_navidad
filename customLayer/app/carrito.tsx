@@ -269,8 +269,10 @@ export default function PantallaCarrito() {
                                     <Text style={styles.textoDetalle}>Cantidad: <Text style={styles.textoNegrita}>{item.cantidad}</Text></Text>
                                     <Text style={styles.textoDetalle}>Color: <Text style={styles.textoNegrita}>{item.color}</Text></Text>
                                     
-                                    {item.personalizacion !== 'Sin texto' && (
+                                    {item.personalizacion !== 'Sin texto' ? (
                                         <Text style={styles.textoPersonalizacion}> "{item.personalizacion}"</Text>
+                                    ) : (
+                                        <Text style={styles.textoDetalle}>Sin texto, bola lisa</Text>
                                     )}
                                 </View>
                                 <View style={styles.accionesContenedor}>

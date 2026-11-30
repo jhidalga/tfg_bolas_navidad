@@ -61,7 +61,11 @@ def _meta(stem):
 
 
 def _componer(fichero, nombre):
-    r = _g.preview_plan([os.path.join(AQUI, "models", fichero), nombre, "--font", FUENTE])
+    if not nombre:  # sin nombre: la figura con el hueco del texto relleno de adornos
+        a = _g.preview_sin_texto([os.path.join(AQUI, "models", fichero), "A", "--font", FUENTE])
+        r = {"figure": a["figure"], "removed": [], "moves": {}, "adds": a["adds"], "groups": []}
+    else:
+        r = _g.preview_plan([os.path.join(AQUI, "models", fichero), nombre, "--font", FUENTE])
     meta = _meta(r["figure"]); sc = meta["scale"]
     bx0, by0, bx1, by1 = meta["bounds"]
     W = int((bx1 - bx0) * sc) + 2 * PAD; H = int((by1 - by0) * sc) + 2 * PAD
@@ -106,8 +110,6 @@ def preview_png(modelo, nombre):
     if not fichero:
         raise ValueError(f"No reconozco la figura '{modelo}'")
     nombre = limpiar_nombre(nombre)
-    if not nombre:
-        raise ValueError("Nombre vacio")
     try:
         return _cache(fichero, nombre)
     except SystemExit as e:

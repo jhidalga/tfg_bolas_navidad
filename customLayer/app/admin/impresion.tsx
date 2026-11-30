@@ -93,7 +93,8 @@ export default function ColaImpresion() {
     const idsDeLinea = (l: any) => Array(l.cantidad || 1).fill(l.id);
     const enPendiente = estado === 'Pendiente';
 
-    const nombreDe = (u: any) => `${u.cliente || 'Sin nombre'} · "${u.personalizacion}" · ${u.color || ''} · #${u.pedido}`;
+    const textoDe = (t: any) => (t ? `"${t}"` : 'sin texto');
+    const nombreDe = (u: any) => `${u.cliente || 'Sin nombre'} · ${textoDe(u.personalizacion)} · ${u.color || ''} · #${u.pedido}`;
 
     // Misma cola vista por persona: cada cliente con todas sus bolas y el color de cada una
     const personas = useMemo(() => {
@@ -199,7 +200,7 @@ export default function ColaImpresion() {
                                         {pk.map((u: any, j: number) => (
                                             <View key={j} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 }}>
                                                 {enPendiente ? (
-                                                    <Pressable onPress={() => marcarHechas([u.detalle_id])} accessibilityRole="checkbox" accessibilityState={{ checked: false }} accessibilityLabel={`Marcar hecha ${u.personalizacion}`} hitSlop={8}>
+                                                    <Pressable onPress={() => marcarHechas([u.detalle_id])} accessibilityRole="checkbox" accessibilityState={{ checked: false }} accessibilityLabel={`Marcar hecha ${u.personalizacion || 'bola lisa'}`} hitSlop={8}>
                                                         <Ionicons name="square-outline" size={20} color="#94a3b8" />
                                                     </Pressable>
                                                 ) : null}
@@ -217,7 +218,7 @@ export default function ColaImpresion() {
                                     </Text>
                                     <Pressable onPress={() => router.push(`/admin/pedidos/${l.pedido_id}` as any)}>
                                         <Text style={{ color: '#475569' }}>
-                                            nombre "{l.personalizacion}"{l.cantidad > 1 ? ` ×${l.cantidad}` : ''} · {l.color} · pedido #{l.pedido}
+                                            {l.personalizacion ? `nombre "${l.personalizacion}"` : 'sin texto'}{l.cantidad > 1 ? ` ×${l.cantidad}` : ''} · {l.color} · pedido #{l.pedido}
                                         </Text>
                                     </Pressable>
                                     {enPendiente ? (
@@ -247,7 +248,7 @@ export default function ColaImpresion() {
                                 <View key={`${l.id}-${i}`} style={{ paddingVertical: 8, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: '#f1f5f9', marginTop: i === 0 ? 10 : 0 }}>
                                     <Pressable onPress={() => router.push(`/admin/pedidos/${l.pedido_id}` as any)}>
                                         <Text style={{ color: '#111827' }}>
-                                            {l.modelo} · nombre <Text style={{ fontWeight: 'bold' }}>"{l.personalizacion}"</Text>{l.cantidad > 1 ? ` ×${l.cantidad}` : ''}
+                                            {l.modelo} · {l.personalizacion ? 'nombre ' : ''}<Text style={{ fontWeight: 'bold' }}>{l.personalizacion ? `"${l.personalizacion}"` : 'sin texto'}</Text>{l.cantidad > 1 ? ` ×${l.cantidad}` : ''}
                                         </Text>
                                         <Text style={{ color: '#475569' }}>Color {l.color} · pedido #{l.pedido}</Text>
                                     </Pressable>

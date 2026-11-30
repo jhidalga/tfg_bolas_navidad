@@ -13,6 +13,7 @@ import Navbar from '@/componentes/navbar';
 import { supabase } from '../lib/supabase';
 import { avisarCarrito } from '../lib/contadorCarrito';
 import { tc } from '../lib/tema';
+import { useConfirmar } from '../componentes/confirmar';
 
 /**
  * Pantalla de detalles de un producto específico.
@@ -32,6 +33,7 @@ export default function DetallesProducto() {
     const [producto, setProducto] = useState<any>(null);
     const [cargando, setCargando] = useState(true);
     const [agregando, setAgregando] = useState(false);
+    const { confirmar, dialogo } = useConfirmar();
     const [cantidad, setCantidad] = useState(1);
     
     const insets = useSafeAreaInsets();
@@ -93,7 +95,6 @@ export default function DetallesProducto() {
     // Como maximo 3 palabras (2 espacios) en el nombre y no puede ir vacio
     const errorNombre = (texto: string): string | null => {
         const t = texto.trim().replace(/\s+/g, ' ');
-        if (!t) return 'Escribe el nombre de la bola';
         if ((t.match(/ /g) || []).length > 2) return 'El nombre puede tener como máximo 3 palabras';
         return null;
     };
@@ -167,13 +168,27 @@ export default function DetallesProducto() {
                 return;
             }
 
-            // Cada bola necesita nombre y como maximo 3 palabras
+            // El nombre es opcional, con un maximo de 3 palabras. Si falta, se avisa antes de añadir: la bola sale lisa.
             if (producto.personalizable) {
+                const sinTexto: number[] = [];
                 for (let i = 0; i < cantidad; i++) {
                     const fallo = errorNombre(personalizaciones[i] || '');
                     if (fallo) {
                         setActivo(i);
                         Toast.show({ type: 'error', text1: cantidad > 1 ? `Bola ${i + 1}: ${fallo}` : fallo });
+                        setAgregando(false);
+                        return;
+                    }
+                    if (!(personalizaciones[i] || '').trim()) sinTexto.push(i + 1);
+                }
+                if (sinTexto.length) {
+                    const que = cantidad === 1 ? 'Esta bola no lleva ningún texto'
+                        : sinTexto.length === cantidad ? `Las ${cantidad} bolas no llevan ningún texto`
+                        : `${sinTexto.length === 1 ? 'La bola' : 'Las bolas'} ${sinTexto.join(', ')} no ${sinTexto.length === 1 ? 'lleva' : 'llevan'} ningún texto`;
+                    const varias = sinTexto.length > 1;
+                    const sigue = await confirmar(`${que}. ${varias ? 'Se imprimirán lisas' : 'Se imprimirá lisa'}, sin nombre. ¿Quieres añadirla${varias ? 's' : ''} así?`, 'Añadir sin texto', false);
+                    if (!sigue) {
+                        setActivo(sinTexto[0] - 1);
                         setAgregando(false);
                         return;
                     }
@@ -231,6 +246,7 @@ export default function DetallesProducto() {
 
     return (
         <View style={{ flex: 1, backgroundColor: 'transparent' }}>
+            {dialogo}
             <Navbar />
             {botonVolver}
             <View style={{ flex: 1, width: '100%', maxWidth: esHorizontal ? 1200 : 760, alignSelf: 'center', flexDirection: esHorizontal ? 'row' : 'column', padding: esHorizontal ? 20 : 0 }}>
@@ -328,8 +344,8 @@ export default function DetallesProducto() {
                                             />
                                             <Text style={{ color: '#6b7280', fontSize: 12, marginTop: 4 }}>
                                                 {(personalizaciones[i] ?? '').trim()
-                                                    ? "Solo se imprimen letras, espacios y - . '  Máximo 3 palabras."
-                                                    : 'Escribe el nombre que llevará la bola.'}
+                                                    ? "Solo se imprimen letras, números, espacios y - . '  Máximo 3 palabras."
+                                                    : 'Escribe el nombre que llevará la bola. Si lo dejas vacío, saldrá lisa.'}
                                             </Text>
                                             {(personalizaciones[i] ?? '').trim() !== '' && errorNombre(personalizaciones[i] ?? '') && (
                                                 <Text style={{ color: tc('#dc2626'), fontSize: 12, marginTop: 2 }}>
