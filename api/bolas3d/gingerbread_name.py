@@ -1410,6 +1410,12 @@ def _rombos(x, y, w=4.6, h=6.4, sep=1.0, n=3):
     return out
 
 
+def _onda(x, y, w=22.0, amp=1.8, grosor=1.2, ciclos=2.0):
+    """Linea ondulada, como las ondas que ya lleva el arbol."""
+    pts = [(x - w / 2 + w * k / 40, y + amp * math.sin(2 * math.pi * ciclos * k / 40)) for k in range(41)]
+    return [_stroke(pts, grosor)]
+
+
 def _arbolito(x, y, w=10.0, h=14.0):
     """Arbolito de Navidad con tronco y estrellita: tres pisos de triangulos."""
     k = w / 10.0
@@ -1517,6 +1523,11 @@ def plan_sin_texto(fig, args, font_path):
             if pos:
                 fig.polis = CALCETIN_FORMAS[CALCETIN_DISENO](pos[0], pos[1])
         return []
+    if fig.name.lower().startswith("christmas"):     # el arbol lleva una onda en vez de puntos
+        pos = _hueco_libre(free, n, decor, zones, cx, cy, 22.0, 5.0)
+        if pos:
+            fig.polis = _onda(pos[0], pos[1])
+            return []
     for key, items in DISENO_SIN_TEXTO.items():
         if fig.name.lower().startswith(key):
             r = _poner_diseno(fig, free, n, decor, zones, cx, cy, items)

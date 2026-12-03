@@ -90,6 +90,37 @@ export default function ColaImpresion() {
             Toast.show({ type: 'error', text1: 'Error de conexión' });
         }
     };
+    // Pagado y empaquetado de cada adorno. Marca o desmarca la linea entera y lo refleja al momento.
+    const marcarLinea = async (l: any, campo: 'pagadas' | 'empaquetadas') => {
+        const total = l.total || l.cantidad || 1;
+        const antes = l[campo] || 0;
+        const nuevo = antes >= total ? 0 : total;
+        const poner = (v: number) => setGrupos(gs => gs.map(g => ({ ...g, lineas: g.lineas.map((x: any) => x.id === l.id ? { ...x, [campo]: v } : x) })));
+        poner(nuevo);
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const res = await fetch(`${API}/api/admin/lineas/${l.id}/${campo}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+                body: JSON.stringify({ valor: nuevo }),
+            });
+            if (!res.ok) { const e = await res.json().catch(() => ({})); poner(antes); Toast.show({ type: 'error', text1: traducirError(e.detail, 'No se pudo guardar') }); }
+        } catch { poner(antes); Toast.show({ type: 'error', text1: 'Error de conexión' }); }
+    };
+    const marcasLinea = (l: any) => {
+        const total = l.total || l.cantidad || 1;
+        const una = (campo: 'pagadas' | 'empaquetadas', texto: string) => {
+            const ok = (l[campo] || 0) >= total;
+            return (
+                <Pressable key={campo} onPress={() => marcarLinea(l, campo)} accessibilityRole="checkbox" accessibilityState={{ checked: ok }} accessibilityLabel={`${texto} ${l.personalizacion || 'bola lisa'}`}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Ionicons name={ok ? 'checkbox' : 'square-outline'} size={20} color={ok ? '#15803d' : '#94a3b8'} />
+                    <Text style={{ color: '#475569', fontSize: 12 }}>{texto}{!ok && (l[campo] || 0) > 0 ? ` ${l[campo]}/${total}` : ''}</Text>
+                </Pressable>
+            );
+        };
+        return <View style={{ flexDirection: 'row', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>{una('pagadas', 'Pagado')}{una('empaquetadas', 'Empaquetado')}</View>;
+    };
     const idsDeLinea = (l: any) => Array(l.cantidad || 1).fill(l.id);
     const enPendiente = estado === 'Pendiente';
 
@@ -221,6 +252,7 @@ export default function ColaImpresion() {
                                             {l.personalizacion ? `nombre "${l.personalizacion}"` : 'sin texto'}{l.cantidad > 1 ? ` ×${l.cantidad}` : ''} · {l.color} · pedido #{l.pedido}
                                         </Text>
                                     </Pressable>
+                                    {marcasLinea(l)}
                                     {enPendiente ? (
                                         <Pressable style={{ alignSelf: 'flex-start', marginTop: 6, borderColor: '#16a34a', borderWidth: 1, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8 }}
                                             onPress={() => marcarHechas(idsDeLinea(l))}>
@@ -252,6 +284,7 @@ export default function ColaImpresion() {
                                         </Text>
                                         <Text style={{ color: '#475569' }}>Color {l.color} · pedido #{l.pedido}</Text>
                                     </Pressable>
+                                    {marcasLinea(l)}
                                     {enPendiente ? (
                                         <Pressable style={{ alignSelf: 'flex-start', marginTop: 6, borderColor: '#16a34a', borderWidth: 1, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8 }}
                                             onPress={() => marcarHechas(idsDeLinea(l))}>

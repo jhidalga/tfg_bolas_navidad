@@ -16,6 +16,44 @@ def _comprobar_anulable(cliente, pedido_id: str):
         raise HTTPException(status_code=409, detail="Este pedido ya está pagado y no se puede anular.")
     if r[0].get("estado") != "Pendiente":
         raise HTTPException(status_code=409, detail="Solo se pueden anular pedidos Pendientes.")
+    if any(_linea_bloqueada(d) for d in _lineas(cliente, pedido_id)):
+        raise HTTPException(status_code=409, detail="Este pedido ya tiene adornos pagados, hechos o empaquetados y no se puede anular entero.")
+
+
+def _lineas(cliente, pedido_id: str) -> list:
+    return cliente.table("detalles_pedido").select("id, cantidad, hechas, pagadas, empaquetadas").eq("pedido_id", pedido_id).execute().data or []
+
+
+def _linea_bloqueada(d: dict) -> bool:
+    """Un adorno pagado, hecho o empaquetado ya no lo puede quitar ni cambiar el alumno."""
+    return bool((d.get("pagadas") or 0) > 0 or (d.get("hechas") or 0) > 0 or (d.get("empaquetadas") or 0) > 0)
+
+
+def _sincronizar_pagado(cs, pedido_id: str) -> bool:
+    """El pedido esta pagado solo si todos sus adornos estan pagados. Si cambia, se avisa a la hoja de gastos."""
+    ped = cs.table("pedidos").select("pagado, estado").eq("id", pedido_id).execute().data
+    dets = _lineas(cs, pedido_id)
+    todo = bool(dets) and all((d.get("pagadas") or 0) >= (d.get("cantidad") or 1) for d in dets)
+    if ped and ped[0].get("estado") != "Cancelado" and bool(ped[0].get("pagado")) != todo:
+        cs.table("pedidos").update({"pagado": todo}).eq("id", pedido_id).execute()
+        _llamar_hoja({"accion": "pagado", "pedido_refs": [str(pedido_id)], "pagado": todo})
+    return todo
+
+
+def _marcar_lineas(cs, pedido_id: str, campo: str, marcado: bool) -> None:
+    """Marca o desmarca un campo (pagadas, hechas, empaquetadas) en todos los adornos de un pedido."""
+    for d in _lineas(cs, pedido_id):
+        cs.table("detalles_pedido").update({campo: (d.get("cantidad") or 1) if marcado else 0}).eq("id", d["id"]).execute()
+
+
+def _ajustar_contadores(cs, detalle_id: str, cantidad: int) -> None:
+    """Si baja la cantidad de una linea, ninguna marca puede pasarse de ahi."""
+    det = cs.table("detalles_pedido").select("hechas, pagadas, empaquetadas").eq("id", detalle_id).execute().data
+    if not det:
+        return
+    nuevo = {k: min(det[0].get(k) or 0, cantidad) for k in ("hechas", "pagadas", "empaquetadas") if (det[0].get(k) or 0) > cantidad}
+    if nuevo:
+        cs.table("detalles_pedido").update(nuevo).eq("id", detalle_id).execute()
 
 
 def _tras_cambiar_bolas(escritor, pedido_id: str, hay_bola_nueva: bool = False) -> str:
@@ -148,6 +186,14 @@ class HechasPack(BaseModel):
 
 class PagadoUsuario(BaseModel):
     pagado: bool
+
+
+class MarcaLinea(BaseModel):
+    valor: int            # cuantas unidades de la linea quedan marcadas
+
+
+class EmpaquetadoPedido(BaseModel):
+    empaquetado: bool
 
 class ProductoAdminCrear(BaseModel):
     nombre: str
@@ -347,7 +393,8 @@ def _cola_impresion(pedidos: list, solo_faltan: bool = True):
             g["lineas"].append({"id": d.get("id"), "color": d.get("color") or "Sin color", "pedido_id": p["id"], "pedido": str(p["id"])[:8].upper(),
                                 "modelo": d.get("modelo"), "personalizacion": nombre, "cantidad": cant,
                                 "estado": p.get("estado"), "cliente": u.get("nombre"), "curso": u.get("curso"),
-                                "creado": p.get("created_at") or "", "hechas": min(d.get("hechas") or 0, d.get("cantidad") or 1)})
+                                "creado": p.get("created_at") or "", "hechas": min(d.get("hechas") or 0, d.get("cantidad") or 1),
+                                "total": d.get("cantidad") or 1, "pagadas": d.get("pagadas") or 0, "empaquetadas": d.get("empaquetadas") or 0})
     for g in grupos.values():
         g["packs"] = _packs_de_grupo(g["lineas"])
     return sorted(grupos.values(), key=lambda g: g["color"].lower())
@@ -590,7 +637,7 @@ if MODO_PRUEBA:
 
     def _detalle_prueba(modelo, nombre, color="Marr\u00f3n", cantidad=1, producto=None):
         return {"id": f"d{abs(hash((modelo, nombre, color, cantidad))) % 10**8}", "modelo": modelo, "color": color, "personalizacion": nombre,
-                "precio_unitario": 1.0, "cantidad": cantidad,
+                "precio_unitario": 1.0, "cantidad": cantidad, "hechas": 0, "pagadas": 0, "empaquetadas": 0,
                 "productos": producto or {"nombre": "Bolas de Navidad", "modelos": []}}
 
     def _pedidos(base: str):
@@ -654,6 +701,8 @@ if MODO_PRUEBA:
             if p["id"] == pedido_id:
                 if p["estado"] != "Pendiente":
                     raise HTTPException(status_code=409, detail=_MENSAJE_NO_ANULAR.get(p["estado"], "Este pedido ya no se puede anular."))
+                if any(_linea_bloqueada(d) for d in p["detalles_pedido"]):
+                    raise HTTPException(status_code=409, detail="Este pedido ya tiene adornos pagados o hechos y no se puede anular entero. Puedes quitar los que aún no lo estén.")
                 p["estado"] = "Cancelado"
                 return {"mensaje": "Pedido anulado", "estado": "Cancelado"}
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
@@ -664,6 +713,11 @@ if MODO_PRUEBA:
             if p["id"] == pedido_id:
                 if p["estado"] != "Pendiente":
                     raise HTTPException(status_code=409, detail="Este pedido ya no se puede cambiar.")
+                linea = next((d for d in p["detalles_pedido"] if d["id"] == detalle_id), None)
+                if not linea:
+                    raise HTTPException(status_code=404, detail="Esa bola no está en el pedido.")
+                if _linea_bloqueada(linea):
+                    raise HTTPException(status_code=409, detail="Este adorno ya está pagado o hecho y no se puede quitar.")
                 for d in p["detalles_pedido"]:
                     if d["id"] == detalle_id and d["cantidad"] > 1:
                         d["cantidad"] -= 1
@@ -673,6 +727,9 @@ if MODO_PRUEBA:
                 p["total"] = float(sum(d["precio_unitario"] * d["cantidad"] for d in p["detalles_pedido"]))
                 if not p["detalles_pedido"]:
                     p["estado"] = "Cancelado"
+                else:
+                    _sync_prueba(p)
+                    _revisar_prueba(p)
                 return {"mensaje": "Bola quitada", "estado": p["estado"], "total": p["total"]}
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
@@ -751,8 +808,38 @@ if MODO_PRUEBA:
             for d in ped["detalles_pedido"]:
                 if d["id"] == detalle_id:
                     d["hechas"] = max(0, min(datos.hechas, d.get("cantidad") or 1))
+                    if ped["estado"] == "Completado" and any((x.get("hechas") or 0) < (x.get("cantidad") or 1) for x in ped["detalles_pedido"]):
+                        ped["estado"] = "Pendiente"
                     return {"hechas": d["hechas"], "estado_pedido": _revisar_prueba(ped)}
         raise HTTPException(status_code=404, detail="Esa bola no existe")
+
+    def _marca_prueba(request, detalle_id, campo, valor):
+        for ped in _pedidos(str(request.base_url)):
+            for d in ped["detalles_pedido"]:
+                if d["id"] == detalle_id:
+                    d[campo] = max(0, min(int(valor), d.get("cantidad") or 1))
+                    _sync_prueba(ped)
+                    return ped, d
+        raise HTTPException(status_code=404, detail="Ese adorno no existe")
+
+    @app.patch("/api/admin/lineas/{detalle_id}/pagadas")
+    def pagada_prueba(detalle_id: str, datos: MarcaLinea, request: Request):
+        ped, d = _marca_prueba(request, detalle_id, "pagadas", datos.valor)
+        return {"pagadas": d["pagadas"], "pedido_pagado": bool(ped.get("pagado"))}
+
+    @app.patch("/api/admin/lineas/{detalle_id}/empaquetadas")
+    def empaquetada_prueba(detalle_id: str, datos: MarcaLinea, request: Request):
+        ped, d = _marca_prueba(request, detalle_id, "empaquetadas", datos.valor)
+        return {"empaquetadas": d["empaquetadas"], "sin_empaquetar": _sin_empaquetar(ped["detalles_pedido"])}
+
+    @app.patch("/api/admin/pedidos/{pedido_id}/empaquetado")
+    def empaquetado_prueba(pedido_id: str, datos: EmpaquetadoPedido, request: Request):
+        for ped in _pedidos(str(request.base_url)):
+            if ped["id"] == pedido_id:
+                for d in ped["detalles_pedido"]:
+                    d["empaquetadas"] = (d.get("cantidad") or 1) if datos.empaquetado else 0
+                return {"mensaje": "Empaquetado actualizado", "sin_empaquetar": _sin_empaquetar(ped["detalles_pedido"])}
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
     @app.patch("/api/admin/impresion/hechas")
     def pack_hecho_prueba(datos: HechasPack, request: Request):
@@ -791,6 +878,8 @@ if MODO_PRUEBA:
         (pagados.add if datos.pagado else pagados.discard)(pedido_id)
         for p in _ESTADO.get("pedidos", []):
             if p["id"] == pedido_id:
+                for d in p["detalles_pedido"]:
+                    d["pagadas"] = (d.get("cantidad") or 1) if datos.pagado else 0
                 p["pagado"] = datos.pagado
         return {"mensaje": "Pago actualizado", "pagado": datos.pagado}
 
@@ -867,9 +956,18 @@ if MODO_PRUEBA:
                 return p
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
+    def _sync_prueba(p):
+        dets = p["detalles_pedido"]
+        for d in dets:
+            for k in ("hechas", "pagadas", "empaquetadas"):
+                d[k] = min(d.get(k) or 0, d.get("cantidad") or 1)
+        if p["estado"] != "Cancelado":
+            p["pagado"] = bool(dets) and all((d.get("pagadas") or 0) >= (d.get("cantidad") or 1) for d in dets)
+
     def _tras_cambiar_prueba(p, hay_bola_nueva: bool = False):
         if hay_bola_nueva and p["estado"] == "Completado":
             p["estado"] = "Pendiente"
+        _sync_prueba(p)
         _revisar_prueba(p)
         return p["estado"]
 
@@ -888,7 +986,7 @@ if MODO_PRUEBA:
         if error:
             raise HTTPException(status_code=400, detail=error)
         p["detalles_pedido"].append({"id": f"n{len(p['detalles_pedido'])}{abs(hash(nombre)) % 10**5}", "producto_id": datos.producto_id, "modelo": datos.modelo, "color": datos.color,
-                                     "personalizacion": nombre or "Sin texto", "precio_unitario": prod["precio"], "cantidad": datos.cantidad, "hechas": 0,
+                                     "personalizacion": nombre or "Sin texto", "precio_unitario": prod["precio"], "cantidad": datos.cantidad, "hechas": 0, "pagadas": 0, "empaquetadas": 0,
                                      "productos": {"nombre": prod["nombre"], "modelos": prod["modelos"]}})
         p["total"] = sum(x["precio_unitario"] * (x.get("cantidad") or 1) for x in p["detalles_pedido"])
         return {"mensaje": "Bola añadida", "total": p["total"], "estado": _tras_cambiar_prueba(p, True)}
@@ -927,6 +1025,7 @@ if MODO_PRUEBA:
             raise HTTPException(status_code=400, detail="No hay nada que cambiar.")
         if any(k in cambios for k in ("modelo", "personalizacion")):
             cambios["hechas"] = 0
+            cambios["empaquetadas"] = 0
         d.update(cambios)
         p["total"] = sum(x["precio_unitario"] * (x.get("cantidad") or 1) for x in p["detalles_pedido"])
         return {"mensaje": "Bola cambiada", "total": p["total"], "estado": _tras_cambiar_prueba(p, "hechas" in cambios)}
@@ -1350,6 +1449,7 @@ def pagado_desde_hoja(datos: PagadoDesdeHoja):
         raise HTTPException(status_code=503, detail="Falta SUPABASE_SERVICE_KEY")
     try:
         admin = create_client(SUPABASE_URL, clave)
+        _marcar_lineas(admin, datos.pedido_ref, "pagadas", datos.pagado)
         hecho = admin.table("pedidos").update({"pagado": datos.pagado}).eq("id", datos.pedido_ref).execute().data
         if not hecho:
             raise HTTPException(status_code=404, detail="Pedido no encontrado")
@@ -1552,7 +1652,7 @@ def _pedidos_para_cola(authorization: Optional[str], estado: str, pago: str = "t
     perfil = cliente.table("usuarios").select("administrador").eq("id", user_id).single().execute()
     if not perfil.data or not perfil.data.get("administrador"):
         raise HTTPException(status_code=403, detail="Solo administradores")
-    datos = cliente.table("pedidos").select("id, estado, pagado, created_at, usuarios!user_id(nombre, curso), detalles_pedido(id, modelo, color, personalizacion, cantidad, hechas)") \
+    datos = cliente.table("pedidos").select("id, estado, pagado, created_at, usuarios!user_id(nombre, curso), detalles_pedido(id, modelo, color, personalizacion, cantidad, hechas, pagadas, empaquetadas)") \
         .eq("estado", estado).execute().data
     return _filtrar_pago(datos, pago)
 
@@ -1602,7 +1702,67 @@ def marcar_linea_hecha(detalle_id: str, datos: HechasLinea, authorization: Optio
     try:
         cs = _cliente_servicio(_exigir_admin(authorization))
         pedido_id, n = _guardar_hechas(cs, detalle_id, datos.hechas)
+        ped = cs.table("pedidos").select("estado").eq("id", pedido_id).execute().data
+        if ped and ped[0].get("estado") == "Completado" and any((d.get("hechas") or 0) < (d.get("cantidad") or 1) for d in _lineas(cs, pedido_id)):
+            _escribir(cs.table("pedidos").update({"estado": "Pendiente"}).eq("id", pedido_id), "No se pudo reabrir el pedido")
+            _estado_en_hoja(str(pedido_id), "Pendiente")
         return {"hechas": n, "estado_pedido": _revisar_completado(cs, pedido_id)}
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
+
+
+def _marcar_una_linea(authorization, detalle_id: str, campo: str, valor: int):
+    cs = _cliente_servicio(_exigir_admin(authorization))
+    det = cs.table("detalles_pedido").select("id, pedido_id, cantidad").eq("id", detalle_id).execute().data
+    if not det:
+        raise HTTPException(status_code=404, detail="Ese adorno no existe")
+    n = max(0, min(int(valor), det[0].get("cantidad") or 1))
+    _escribir(cs.table("detalles_pedido").update({campo: n}).eq("id", detalle_id), "No se pudo guardar")
+    return cs, det[0]["pedido_id"], n
+
+
+@app.patch("/api/admin/lineas/{detalle_id}/pagadas")
+def marcar_linea_pagada(detalle_id: str, datos: MarcaLinea, authorization: Optional[str] = Header(None)):
+    """Cuantos adornos de una linea estan pagados. El pedido queda pagado solo si lo estan todos."""
+    try:
+        cs, pedido_id, n = _marcar_una_linea(authorization, detalle_id, "pagadas", datos.valor)
+        return {"pagadas": n, "pedido_pagado": _sincronizar_pagado(cs, pedido_id)}
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
+
+
+@app.patch("/api/admin/lineas/{detalle_id}/empaquetadas")
+def marcar_linea_empaquetada(detalle_id: str, datos: MarcaLinea, authorization: Optional[str] = Header(None)):
+    """Cuantos adornos de una linea estan empaquetados."""
+    try:
+        cs, pedido_id, n = _marcar_una_linea(authorization, detalle_id, "empaquetadas", datos.valor)
+        return {"empaquetadas": n, "sin_empaquetar": _sin_empaquetar(_lineas(cs, pedido_id))}
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
+
+
+def _sin_empaquetar(dets: list) -> int:
+    return sum(max(0, (d.get("cantidad") or 1) - (d.get("empaquetadas") or 0)) for d in dets)
+
+
+@app.patch("/api/admin/pedidos/{pedido_id}/empaquetado")
+def marcar_pedido_empaquetado(pedido_id: str, datos: EmpaquetadoPedido, authorization: Optional[str] = Header(None)):
+    """Marca o desmarca como empaquetados todos los adornos de un pedido."""
+    try:
+        cs = _cliente_servicio(_exigir_admin(authorization))
+        if not cs.table("pedidos").select("id").eq("id", pedido_id).execute().data:
+            raise HTTPException(status_code=404, detail="Pedido no encontrado")
+        _marcar_lineas(cs, pedido_id, "empaquetadas", datos.empaquetado)
+        return {"mensaje": "Empaquetado actualizado", "sin_empaquetar": _sin_empaquetar(_lineas(cs, pedido_id))}
     except HTTPException:
         raise
     except Exception:
@@ -2175,9 +2335,13 @@ def editar_bola_admin(pedido_id: str, detalle_id: str, datos: EdicionBola, autho
         if not cambios:
             raise HTTPException(status_code=400, detail="No hay nada que cambiar.")
         if any(k in cambios for k in ("modelo", "personalizacion", "producto_id")):
-            cambios["hechas"] = 0   # la bola cambia, hay que imprimirla de nuevo
+            cambios["hechas"] = 0   # la bola cambia, hay que imprimirla y empaquetarla de nuevo
+            cambios["empaquetadas"] = 0
         escritor = _cliente_servicio(cliente)
         _escribir(escritor.table("detalles_pedido").update(cambios).eq("id", detalle_id).eq("pedido_id", pedido_id), "No se pudo guardar el cambio. Inténtalo de nuevo.")
+        if "cantidad" in cambios:
+            _ajustar_contadores(escritor, detalle_id, cambios["cantidad"])
+        _sincronizar_pagado(escritor, pedido_id)
         todas = escritor.table("detalles_pedido").select("precio_unitario, cantidad").eq("pedido_id", pedido_id).execute().data or []
         total = round(sum(float(d.get("precio_unitario") or 0) * (d.get("cantidad") or 1) for d in todas), 2)
         escritor.table("pedidos").update({"total": total}).eq("id", pedido_id).execute()
@@ -2204,6 +2368,7 @@ def quitar_bola_admin(pedido_id: str, detalle_id: str, authorization: Optional[s
         msg_error = "No se pudo quitar la bola. Inténtalo de nuevo."
         if (det[0].get("cantidad") or 1) > 1:
             _escribir(escritor.table("detalles_pedido").update({"cantidad": (det[0].get("cantidad") or 1) - 1}).eq("id", detalle_id), msg_error)
+            _ajustar_contadores(escritor, detalle_id, (det[0].get("cantidad") or 1) - 1)
         else:
             _escribir(escritor.table("detalles_pedido").delete().eq("id", detalle_id).eq("pedido_id", pedido_id), msg_error)
         quedan = escritor.table("detalles_pedido").select("precio_unitario, cantidad").eq("pedido_id", pedido_id).execute().data or []
@@ -2213,6 +2378,7 @@ def quitar_bola_admin(pedido_id: str, detalle_id: str, authorization: Optional[s
             return {"mensaje": "Pedido anulado", "estado": "Cancelado", "total": 0}
         total = round(sum(float(d.get("precio_unitario") or 0) * (d.get("cantidad") or 1) for d in quedan), 2)
         escritor.table("pedidos").update({"total": total}).eq("id", pedido_id).execute()
+        _sincronizar_pagado(escritor, pedido_id)
         estado = _tras_cambiar_bolas(escritor, pedido_id)
         _refrescar_hoja(escritor, pedido_id, estado)
         return {"mensaje": "Bola quitada", "estado": estado, "total": total}
@@ -2250,6 +2416,7 @@ def anadir_bola_admin(pedido_id: str, datos: NuevaBola, authorization: Optional[
         todas = escritor.table("detalles_pedido").select("precio_unitario, cantidad").eq("pedido_id", pedido_id).execute().data or []
         total = round(sum(float(d.get("precio_unitario") or 0) * (d.get("cantidad") or 1) for d in todas), 2)
         escritor.table("pedidos").update({"total": total}).eq("id", pedido_id).execute()
+        _sincronizar_pagado(escritor, pedido_id)
         estado = _tras_cambiar_bolas(escritor, pedido_id, True)
         _refrescar_hoja(escritor, pedido_id, estado)
         return {"mensaje": "Bola añadida", "total": total, "estado": estado}
@@ -2306,6 +2473,8 @@ def anular_mi_pedido(pedido_id: str, authorization: Optional[str] = Header(None)
             raise HTTPException(status_code=409, detail="Este pedido ya está pagado y no se puede anular.")
         if estado != "Pendiente":
             raise HTTPException(status_code=409, detail=_MENSAJE_NO_ANULAR.get(estado, "Este pedido ya no se puede anular."))
+        if any(_linea_bloqueada(d) for d in _lineas(cliente, pedido_id)):
+            raise HTTPException(status_code=409, detail="Este pedido ya tiene adornos pagados o hechos y no se puede anular entero. Puedes quitar los que aún no lo estén.")
         hecho = cliente.rpc("anular_pedido", {"p_id": pedido_id}).execute()
         if not hecho.data:
             raise HTTPException(status_code=409, detail="Este pedido ya no se puede anular.")
@@ -2330,13 +2499,23 @@ def quitar_bola_de_mi_pedido(pedido_id: str, detalle_id: str, authorization: Opt
         if not res.data or res.data[0].get("user_id") != user_id:
             raise HTTPException(status_code=404, detail="Pedido no encontrado")
         estado = res.data[0].get("estado")
-        if res.data[0].get("pagado") and estado != "Cancelado":
-            raise HTTPException(status_code=409, detail="Este pedido ya está pagado y no se puede cambiar.")
         if estado != "Pendiente":
             raise HTTPException(status_code=409, detail=_MENSAJE_NO_ANULAR.get(estado, "Este pedido ya no se puede cambiar.").replace("anular", "cambiar"))
+        linea = next((d for d in _lineas(cliente, pedido_id) if str(d["id"]) == str(detalle_id)), None)
+        if not linea:
+            raise HTTPException(status_code=404, detail="Esa bola no está en el pedido.")
+        if _linea_bloqueada(linea):
+            raise HTTPException(status_code=409, detail="Este adorno ya está pagado o hecho y no se puede quitar.")
         hecho = cliente.rpc("quitar_bola_pedido", {"p_pedido": pedido_id, "p_detalle": detalle_id}).execute()
         if hecho.data not in ("ok", "cancelado"):
             raise HTTPException(status_code=409, detail="No se pudo quitar esa bola.")
+        if hecho.data == "ok":
+            try:
+                cs = _cliente_servicio(cliente)
+                _sincronizar_pagado(cs, pedido_id)
+                _tras_cambiar_bolas(cs, pedido_id)
+            except Exception:
+                logging.exception("No se pudo actualizar el pedido tras quitar la bola")
         nuevo = cliente.table("pedidos").select("estado, total").eq("id", pedido_id).execute().data or [{}]
         return {"mensaje": "Bola quitada", "estado": nuevo[0].get("estado"), "total": nuevo[0].get("total")}
     except HTTPException:
@@ -2710,7 +2889,9 @@ def marcar_pedido_pagado(pedido_id: str, datos: PagadoUsuario, authorization: Op
         existe = cliente.table("pedidos").select("id").eq("id", pedido_id).execute().data
         if not existe:
             raise HTTPException(status_code=404, detail="Pedido no encontrado")
-        _escribir(_cliente_servicio(cliente).table("pedidos").update({"pagado": datos.pagado}).eq("id", pedido_id), "No se pudo guardar el pago")
+        cs = _cliente_servicio(cliente)
+        _marcar_lineas(cs, pedido_id, "pagadas", datos.pagado)
+        _escribir(cs.table("pedidos").update({"pagado": datos.pagado}).eq("id", pedido_id), "No se pudo guardar el pago")
         _llamar_hoja({"accion": "pagado", "pedido_refs": [str(pedido_id)], "pagado": bool(datos.pagado)})
         return {"mensaje": "Pago actualizado", "pagado": datos.pagado}
     except HTTPException:
@@ -2725,7 +2906,10 @@ def marcar_pagado(usuario_id: str, datos: PagadoUsuario, authorization: Optional
     """El admin marca si una persona ya ha pagado. Se marcan todos sus pedidos que no estan cancelados."""
     try:
         cliente = _exigir_admin(authorization)
-        _escribir(_cliente_servicio(cliente).table("pedidos").update({"pagado": datos.pagado}).eq("user_id", usuario_id).neq("estado", "Cancelado"), "No se pudo guardar el pago")
+        cs = _cliente_servicio(cliente)
+        for ped in cs.table("pedidos").select("id").eq("user_id", usuario_id).neq("estado", "Cancelado").execute().data or []:
+            _marcar_lineas(cs, ped["id"], "pagadas", datos.pagado)
+        _escribir(cs.table("pedidos").update({"pagado": datos.pagado}).eq("user_id", usuario_id).neq("estado", "Cancelado"), "No se pudo guardar el pago")
         _pagado_en_hoja(cliente, usuario_id, datos.pagado)
         return {"mensaje": "Pago actualizado", "pagado": datos.pagado}
     except HTTPException:

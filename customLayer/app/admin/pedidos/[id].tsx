@@ -102,6 +102,48 @@ export default function DetallesPedidoAdmin() {
         }
     };
 
+    // Pagado y empaquetado por adorno. El pedido entero queda pagado si todos los adornos lo estan.
+    const marcarLinea = async (prod: any, campo: 'pagadas' | 'empaquetadas', nuevas: number) => {
+        const max = prod.cantidad || 1;
+        const n = Math.max(0, Math.min(nuevas, max));
+        const antes = prod[campo] || 0;
+        const poner = (v: number, pagado?: boolean) => setDatos((d: any) => {
+            const prods = d.productos.map((x: any) => x.id === prod.id ? { ...x, [campo]: v } : x);
+            const todoPagado = prods.length > 0 && prods.every((x: any) => (x.pagadas || 0) >= (x.cantidad || 1));
+            return { ...d, productos: prods, pedido: campo === 'pagadas' && d.pedido.estado !== 'Cancelado' ? { ...d.pedido, pagado: pagado ?? todoPagado } : d.pedido };
+        });
+        poner(n);
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const res = await fetch(`${API}/api/admin/lineas/${prod.id}/${campo}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+                body: JSON.stringify({ valor: n }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) { poner(antes); Toast.show({ type: 'error', text1: traducirError(d.detail, 'No se pudo guardar') }); return; }
+            if (campo === 'pagadas' && typeof d.pedido_pagado === 'boolean') poner(n, d.pedido_pagado);
+        } catch {
+            poner(antes);
+            Toast.show({ type: 'error', text1: 'Error de conexión' });
+        }
+    };
+    const sinEmpaquetar = (d: any) => (d.productos || []).reduce((t: number, x: any) => t + Math.max(0, (x.cantidad || 1) - (x.empaquetadas || 0)), 0);
+    const empaquetarPedido = async () => {
+        const marcar = sinEmpaquetar(datos) > 0;
+        const { data: { session } } = await supabase.auth.getSession();
+        try {
+            const res = await fetch(`${API}/api/admin/pedidos/${pedidoId}/empaquetado`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+                body: JSON.stringify({ empaquetado: marcar }),
+            });
+            if (res.ok) { await cargarDetalleRef.current(); return; }
+            const e = await res.json().catch(() => ({}));
+            Toast.show({ type: 'error', text1: traducirError(e.detail, 'No se pudo guardar') });
+        } catch { Toast.show({ type: 'error', text1: 'Error de conexión' }); }
+    };
+
     /**
      * Descarga un 3MF (una bola) o el zip de todo el pedido. Solo en la version web.
      * El archivo se genera al vuelo con el nombre que puso el cliente.
@@ -244,7 +286,7 @@ export default function DetallesPedidoAdmin() {
     };
 
     const editable = datos?.pedido?.estado !== 'Cancelado';
-    const anulable = datos?.pedido?.estado === 'Pendiente' && !datos?.pedido?.pagado;
+    const anulable = datos?.pedido?.estado === 'Pendiente' && !datos?.pedido?.pagado && !(datos?.productos || []).some((x: any) => (x.pagadas || 0) > 0 || (x.hechas || 0) > 0 || (x.empaquetadas || 0) > 0);
 
     if (cargando) return <Text style={styles.mensajeEstado}>Cargando pedido...</Text>;
     if (!datos) return <Text style={styles.mensajeEstado}>Error al cargar el pedido (o no existe)</Text>;
@@ -281,6 +323,13 @@ export default function DetallesPedidoAdmin() {
                 <Text style={{ color: '#fff', fontWeight: 'bold' }}>Descargar todos los 3MF (zip)</Text>
             </Pressable>
 
+            {datos.pedido.estado !== 'Cancelado' ? (
+                <Pressable onPress={empaquetarPedido} accessibilityLabel="Empaquetado del pedido"
+                    style={{ backgroundColor: sinEmpaquetar(datos) === 0 ? '#15803d' : '#f59e0b', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 10, alignSelf: 'flex-start', marginBottom: 10 }}>
+                    <Text style={{ color: '#fff', fontWeight: 'bold' }}>{sinEmpaquetar(datos) === 0 ? 'Completado' : `Sin empaquetar: ${sinEmpaquetar(datos)}`}</Text>
+                </Pressable>
+            ) : null}
+
             <Text style={styles.subtitulo}>Productos:</Text>
             
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -289,6 +338,18 @@ export default function DetallesPedidoAdmin() {
                 const conNombre = !!prod.personalizacion && prod.personalizacion !== 'Sin texto';
                 const textoBola = conNombre ? prod.personalizacion : '';
                 const hecha = (prod.hechas || 0) >= (prod.cantidad || 1);
+                const pagada = (prod.pagadas || 0) >= (prod.cantidad || 1);
+                const empaq = (prod.empaquetadas || 0) >= (prod.cantidad || 1);
+                const casilla = (marcada: boolean, texto: string, parcial: number, onPress: () => void, color: string) => (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: marcada }} accessibilityLabel={texto}
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Ionicons name={marcada ? 'checkbox' : 'square-outline'} size={22} color={marcada ? color : '#94a3b8'} />
+                            <Text style={styles.txtNormalSecundario}>{texto}</Text>
+                        </Pressable>
+                        {parcial > 0 && !marcada ? <Text style={styles.txtNormalSecundario}>{parcial}/{prod.cantidad}</Text> : null}
+                    </View>
+                );
 
                 return (
                     <View key={index} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e5e7eb', padding: 12, width: edit?.linea === prod.id ? '100%' : 380, maxWidth: '100%' }}>
@@ -315,19 +376,9 @@ export default function DetallesPedidoAdmin() {
 
                             {nombrada ? (
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
-                                    <Pressable
-                                        onPress={() => cambiarHechas(prod, hecha ? 0 : (prod.cantidad || 1))}
-                                        accessibilityRole="checkbox"
-                                        accessibilityState={{ checked: hecha }}
-                                        accessibilityLabel="Bola hecha"
-                                        style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
-                                    >
-                                        <Ionicons name={hecha ? 'checkbox' : 'square-outline'} size={22} color={hecha ? '#15803d' : '#94a3b8'} />
-                                        <Text style={styles.txtNormalSecundario}>Hecha</Text>
-                                    </Pressable>
-                                    {(prod.hechas || 0) > 0 && !hecha ? (
-                                        <Text style={styles.txtNormalSecundario}>{prod.hechas} de {prod.cantidad}</Text>
-                                    ) : null}
+                                    {casilla(pagada, 'Pagado', prod.pagadas || 0, () => marcarLinea(prod, 'pagadas', pagada ? 0 : (prod.cantidad || 1)), '#15803d')}
+                                    {casilla(hecha, 'Hecha', prod.hechas || 0, () => cambiarHechas(prod, hecha ? 0 : (prod.cantidad || 1)), '#15803d')}
+                                    {casilla(empaq, 'Empaquetado', prod.empaquetadas || 0, () => marcarLinea(prod, 'empaquetadas', empaq ? 0 : (prod.cantidad || 1)), '#15803d')}
                                     <Pressable
                                         style={{ backgroundColor: '#2563eb', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8 }}
                                         onPress={() => descargar3mf(prod.id, `${String(prod.modelo).replace(/[^A-Za-z0-9]+/g, '_')}_${String(textoBola || 'sin_nombre').replace(/[^A-Za-z0-9]+/g, '_')}.3mf`)}

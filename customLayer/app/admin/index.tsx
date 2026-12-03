@@ -127,6 +127,31 @@ export default function ListaPedidosAdmin() {
         }
     };
 
+    const sinEmpaquetar = (pedido: any) => (pedido.detalles_pedido || []).reduce((t: number, d: any) => t + Math.max(0, (d.cantidad || 1) - (d.empaquetadas || 0)), 0);
+    // Empaqueta o desempaqueta todos los adornos del pedido. Se ve al momento y vuelve atrás si falla.
+    const cambiarEmpaquetado = async (pedido: any) => {
+        const marcar = sinEmpaquetar(pedido) > 0;
+        const antes = pedido.detalles_pedido;
+        const poner = (dets: any[]) => setPedidos(prev => prev.map(p => p.id === pedido.id ? { ...p, detalles_pedido: dets } : p));
+        poner((antes || []).map((d: any) => ({ ...d, empaquetadas: marcar ? (d.cantidad || 1) : 0 })));
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/pedidos/${pedido.id}/empaquetado`, {
+                method: 'PATCH',
+                headers: { 'Authorization': `Bearer ${session?.access_token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ empaquetado: marcar })
+            });
+            if (!res.ok) {
+                const d = await res.json().catch(() => ({}));
+                poner(antes);
+                Toast.show({ type: 'error', text1: traducirError(d.detail, 'No se pudo guardar') });
+            }
+        } catch {
+            poner(antes);
+            Toast.show({ type: 'error', text1: 'Error de conexión' });
+        }
+    };
+
     // Marca o desmarca un pedido como pagado. Se ve al momento y vuelve atrás si falla.
     const cambiarPago = async (pedido: any) => {
         const nuevo = !pedido.pagado;
@@ -474,6 +499,16 @@ export default function ListaPedidosAdmin() {
                                             >
                                                 <Text style={[styles.txtCambiarEstado, pedido.pagado ? { color: '#fff' } : null]}>{pedido.pagado ? '✓ Pagado' : 'Marcar pagado'}</Text>
                                             </Pressable>
+                                            {pedido.estado !== 'Cancelado' && (pedido.detalles_pedido || []).length > 0 ? (
+                                                <Pressable
+                                                    accessibilityRole="checkbox"
+                                                    accessibilityState={{ checked: sinEmpaquetar(pedido) === 0 }}
+                                                    style={[styles.btnCambiarEstado, sinEmpaquetar(pedido) === 0 ? { backgroundColor: '#16a34a', borderColor: '#16a34a' } : null]}
+                                                    onPress={() => cambiarEmpaquetado(pedido)}
+                                                >
+                                                    <Text style={[styles.txtCambiarEstado, sinEmpaquetar(pedido) === 0 ? { color: '#fff' } : null]}>{sinEmpaquetar(pedido) === 0 ? '✓ Completado' : `Sin empaquetar: ${sinEmpaquetar(pedido)}`}</Text>
+                                                </Pressable>
+                                            ) : null}
                                             {['Pendiente', 'Completado', 'Entregado', 'Cancelado'].map(est => (
                                                 <Pressable
                                                     key={est}
