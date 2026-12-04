@@ -12,7 +12,7 @@ const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
 
 type Bola = { id: string; modelo: string; nombre: string; cantidad: number; pagada: boolean };
 type Persona = { user_id?: string; nombre: string; curso: string; bolas: number; nombres: Bola[]; total: number; pagado: number; pendiente: number; estado: 'Pagado' | 'Parcial' | 'No pagado' };
-type Filtro = 'todos' | 'no_pagados' | 'pagados';
+type Filtro = 'todos' | 'no_pagados' | 'parcial' | 'pagados';
 
 const colorEstado = (e: string) => e === 'Pagado' ? { fondo: '#dcfce7', texto: '#166534' } : e === 'Parcial' ? { fondo: '#fef3c7', texto: '#92400e' } : { fondo: '#fee2e2', texto: '#991b1b' };
 
@@ -74,7 +74,7 @@ export default function PagosAdmin() {
     const visibles = useMemo(() => {
         const q = busqueda.trim().toLowerCase();
         return gente.filter(p =>
-            (filtro === 'todos' || (filtro === 'pagados' ? p.estado === 'Pagado' : p.estado !== 'Pagado'))
+            (filtro === 'todos' || (filtro === 'pagados' ? p.estado === 'Pagado' : filtro === 'parcial' ? p.estado === 'Parcial' : p.estado !== 'Pagado'))
             && (curso === 'Todos' || p.curso === curso)
             && (!q || p.nombre.toLowerCase().includes(q)));
     }, [gente, filtro, curso, busqueda]);
@@ -83,6 +83,7 @@ export default function PagosAdmin() {
         personas: visibles.length,
         bolas: visibles.reduce((t, p) => t + p.bolas, 0),
         total: visibles.reduce((t, p) => t + p.total, 0),
+        cobrado: visibles.reduce((t, p) => t + p.pagado, 0),
         pendiente: visibles.reduce((t, p) => t + p.pendiente, 0),
     }), [visibles]);
 
@@ -99,6 +100,7 @@ export default function PagosAdmin() {
 
             <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                 {chip('no_pagados', 'No pagados')}
+                {chip('parcial', 'Parcial')}
                 {chip('pagados', 'Pagados')}
                 {chip('todos', 'Todos')}
             </View>
@@ -114,6 +116,7 @@ export default function PagosAdmin() {
                 <Text style={{ color: '#334155' }}><Text style={{ fontWeight: 'bold' }}>{totales.personas}</Text> {totales.personas === 1 ? 'persona' : 'personas'}</Text>
                 <Text style={{ color: '#334155' }}><Text style={{ fontWeight: 'bold' }}>{totales.bolas}</Text> bolas</Text>
                 <Text style={{ color: '#334155' }}>Total <Text style={{ fontWeight: 'bold' }}>{euros(totales.total)}</Text></Text>
+                <Text style={{ color: '#166534' }}>Cobrado <Text style={{ fontWeight: 'bold' }}>{euros(totales.cobrado)}</Text></Text>
                 <Text style={{ color: '#991b1b' }}>Por cobrar <Text style={{ fontWeight: 'bold' }}>{euros(totales.pendiente)}</Text></Text>
             </View>
 
@@ -139,6 +142,7 @@ export default function PagosAdmin() {
                                 </View>
                                 <Text style={{ color: '#475569', marginTop: 4 }}>
                                     {p.bolas} {p.bolas === 1 ? 'bola' : 'bolas'} · Total <Text style={{ fontWeight: 'bold' }}>{euros(p.total)}</Text>
+                                    {p.pagado > 0 && p.pendiente > 0 ? <Text style={{ color: '#166534' }}> · Pagado <Text style={{ fontWeight: 'bold' }}>{euros(p.pagado)}</Text></Text> : null}
                                     {p.pendiente > 0 ? <Text style={{ color: '#991b1b' }}> · Pendiente <Text style={{ fontWeight: 'bold' }}>{euros(p.pendiente)}</Text></Text> : null}
                                 </Text>
                                 <View style={{ marginTop: 6, gap: 2 }}>

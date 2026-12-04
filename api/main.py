@@ -2619,7 +2619,9 @@ def recuperar_clave(datos: RecuperarClave):
             logging.exception("No se pudo guardar el tema para el correo")
     try:
         opciones = {"redirect_to": datos.redirect_to} if datos.redirect_to else {}
-        supabase.auth.reset_password_for_email(correo, opciones)
+        # Flujo implicit: con el de por defecto (pkce) el codigo del correo solo lo puede canjear este servidor y la web lo da por invalido
+        cliente_recuperar = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(flow_type="implicit"))
+        cliente_recuperar.auth.reset_password_for_email(correo, opciones)
     except Exception as e:
         logging.exception("No se pudo enviar el correo de recuperacion")
         raise HTTPException(status_code=400, detail=str(e))
