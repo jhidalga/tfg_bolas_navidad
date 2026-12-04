@@ -141,6 +141,31 @@ export default function ResumenAdmin() {
         }
     };
 
+    // Lista de pagados y no pagados con nombre, curso, bolas y dinero. La genera el servidor.
+    const descargarPagos = async () => {
+        if (Platform.OS !== 'web') {
+            Toast.show({ type: 'info', text1: 'La descarga solo está en la versión web' });
+            return;
+        }
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const res = await fetch(`${API_URL}/admin/exportar/pagos`, { headers: { Authorization: `Bearer ${session?.access_token}` } });
+            if (!res.ok) {
+                const d = await res.json().catch(() => ({}));
+                Toast.show({ type: 'error', text1: traducirError(d.detail, 'No se pudo descargar la lista') });
+                return;
+            }
+            const enlace = document.createElement('a');
+            enlace.href = URL.createObjectURL(await res.blob());
+            enlace.setAttribute('download', 'pagados_y_no_pagados.csv');
+            document.body.appendChild(enlace);
+            enlace.click();
+            document.body.removeChild(enlace);
+        } catch {
+            Toast.show({ type: 'error', text1: 'Error de conexión' });
+        }
+    };
+
     const anchoTabla = COLUMNAS.reduce((s, c) => s + c.ancho, 0) + modelos.length * ANCHO_MODELO;
 
     return (
@@ -161,6 +186,10 @@ export default function ResumenAdmin() {
                 <Pressable onPress={descargar} style={[e.botonDescarga, !movil && { height: 44 }]} accessibilityLabel="Descargar CSV">
                     <Ionicons name="download-outline" size={18} color="#fff" />
                     <Text style={{ color: '#fff', fontWeight: '600' }}>Descargar CSV</Text>
+                </Pressable>
+                <Pressable onPress={descargarPagos} style={[e.botonDescarga, !movil && { height: 44 }]} accessibilityLabel="Descargar pagados y no pagados">
+                    <Ionicons name="cash-outline" size={18} color="#fff" />
+                    <Text style={{ color: '#fff', fontWeight: '600' }}>Pagados y no pagados</Text>
                 </Pressable>
             </View>
 

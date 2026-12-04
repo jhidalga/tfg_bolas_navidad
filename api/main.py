@@ -863,6 +863,11 @@ if MODO_PRUEBA:
             raise HTTPException(status_code=400, detail="Indica color o cliente")
         return _respuesta_cola(_cola_impresion(_filtrar_pago([p for p in _pedidos(str(request.base_url)) if p["estado"] == estado], pago), estado == "Pendiente"), color, cliente, pack, orden, formato)
 
+    @app.get("/api/admin/exportar/pagos")
+    def exportar_pagos_prueba(request: Request):
+        return Response(content=_csv_pagos(_pedidos(str(request.base_url))).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="pagos.csv"'})
+
     @app.get("/api/admin/resumen")
     def resumen_prueba(request: Request):
         por_persona = {}
@@ -2788,6 +2793,53 @@ def _agregar_resumen(usuarios, pagados=None):
     }
 
 
+def _csv_pagos(pedidos: list) -> str:
+    """Lista de personas con lo que han pedido, separada en pagados y no pagados. CSV para Excel (separador ;)."""
+    import csv as _csv
+    import io as _io
+    gente = {}
+    for p in pedidos:
+        if p.get("estado") == "Cancelado":
+            continue
+        u = p.get("usuarios") or {}
+        clave = p.get("user_id") or (u.get("nombre"), u.get("curso"))
+        g = gente.setdefault(clave, {"nombre": u.get("nombre") or "Sin nombre", "curso": u.get("curso") or "", "bolas": 0, "nombres": [], "total": 0.0, "pagado": 0.0})
+        for d in p.get("detalles_pedido") or []:
+            cant = d.get("cantidad") or 1
+            precio = float(d.get("precio_unitario") or 0)
+            g["bolas"] += cant
+            g["total"] += precio * cant
+            g["pagado"] += precio * min(d.get("pagadas") or 0, cant)
+            texto = d.get("personalizacion")
+            etiqueta = f"{d.get('modelo') or 'Bola'}: {texto if texto and texto != 'Sin texto' else 'sin texto'}"
+            g["nombres"].append(etiqueta + (f" x{cant}" if cant > 1 else ""))
+
+    def euros_(v):
+        return f"{v:.2f}".replace(".", ",")
+
+    def fila(g):
+        pendiente = round(g["total"] - g["pagado"], 2)
+        estado = "Pagado" if pendiente <= 0 else ("Parcial" if g["pagado"] > 0 else "No pagado")
+        return [g["nombre"], g["curso"], g["bolas"], " | ".join(g["nombres"]), euros_(g["total"]), euros_(g["pagado"]), euros_(max(pendiente, 0)), estado]
+
+    ordenadas = sorted(gente.values(), key=lambda g: ((g["curso"] or "").lower(), (g["nombre"] or "").lower()))
+    pagados = [g for g in ordenadas if round(g["total"] - g["pagado"], 2) <= 0]
+    no_pagados = [g for g in ordenadas if round(g["total"] - g["pagado"], 2) > 0]
+    salida = _io.StringIO()
+    w = _csv.writer(salida, delimiter=";", lineterminator="\n")
+    cabecera = ["Nombre", "Curso", "Nº de bolas", "Bolas", "Total (€)", "Pagado (€)", "Pendiente (€)", "Estado"]
+    for titulo, lista in (("PAGADOS", pagados), ("NO PAGADOS", no_pagados)):
+        w.writerow([f"{titulo} ({len(lista)})"])
+        w.writerow(cabecera)
+        for g in lista:
+            w.writerow(fila(g))
+        w.writerow(["TOTAL", "", sum(g["bolas"] for g in lista), "", euros_(sum(g["total"] for g in lista)), euros_(sum(g["pagado"] for g in lista)),
+                    euros_(sum(max(g["total"] - g["pagado"], 0) for g in lista)), ""])
+        w.writerow([])
+    return "\ufeff" + salida.getvalue()
+
+
+
 def _exigir_admin(authorization: Optional[str]):
     """Devuelve un cliente con el token del usuario si es administrador."""
     if not authorization:
@@ -2860,6 +2912,21 @@ def hoja_de_gastos(authorization: Optional[str] = Header(None)):
                    "cobrado": round(sum(x["precio"] for x in filas if x["pagado"]), 2),
                    "por_cobrar": round(sum(x["precio"] for x in validas if not x["pagado"]), 2)}
         return {"filas": filas, "totales": totales}
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
+
+
+@app.get("/api/admin/exportar/pagos")
+def exportar_pagos(authorization: Optional[str] = Header(None)):
+    """CSV con la lista de pagados y no pagados: nombre, curso, bolas, nombres de las bolas y dinero."""
+    try:
+        cliente = _exigir_admin(authorization)
+        pedidos = cliente.table("pedidos").select("id, user_id, estado, usuarios!user_id(nombre, curso), detalles_pedido(modelo, personalizacion, cantidad, precio_unitario, pagadas)").execute().data or []
+        return Response(content=_csv_pagos(pedidos).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="pagos.csv"'})
     except HTTPException:
         raise
     except Exception:
