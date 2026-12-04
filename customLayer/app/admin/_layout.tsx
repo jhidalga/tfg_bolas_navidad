@@ -27,6 +27,7 @@ export default function AdminLayout() {
     const esRutaProductos = segments.includes('productos');
     const esRutaUsuarios = segments.includes('usuarios');
     const esRutaResumen = segments.includes('resumen');
+    const esRutaPagos = segments.includes('pagos');
     const esRutaHoja = segments.includes('hoja');
     const esRutaTema = segments.includes('tema');
     const esRutaAvisos = segments.includes('avisos');
@@ -119,6 +120,12 @@ export default function AdminLayout() {
                         onPress={() => { setMenuVisible(false); router.push('/admin/resumen' as any); }}
                     >
                         <Text style={[styles.texto, esRutaResumen && styles.textoActivo]}><FontAwesome5 name="table" size={24} color="white" /> Resumen</Text>
+                    </Pressable>
+                    <Pressable 
+                        style={[styles.opcion, esRutaPagos && styles.activa]} 
+                        onPress={() => { setMenuVisible(false); router.push('/admin/pagos' as any); }}
+                    >
+                        <Text style={[styles.texto, esRutaPagos && styles.textoActivo]}><FontAwesome5 name="money-bill-wave" size={24} color="white" /> Pagos</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaHoja && styles.activa]} 

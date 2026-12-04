@@ -651,11 +651,11 @@ if MODO_PRUEBA:
                  "detalles_pedido": [_detalle_prueba("Galleta de Jengibre", "Ana", producto=prod("p1")),
                                      _detalle_prueba("Oso de navidad", "Luis", producto=prod("p1")),
                                      _detalle_prueba("Reno de Navidad", "María José", producto=prod("p1"))]},
-                {"id": "22222222-bbbb", "total": 1.0, "estado": "Pendiente", "created_at": "2026-11-16T12:10:00",
+                {"id": "22222222-bbbb", "user_id": "u3", "total": 1.0, "estado": "Pendiente", "created_at": "2026-11-16T12:10:00",
                  "usuarios": {"nombre": "Pedro Gil", "curso": "Informática", "email": "pedro.gil@edu.juntadeandalucia.es"},
                  "detalles_pedido": [_detalle_prueba("Estrella", "Pedro", "Dorado", producto=prod("p2")),
                                      _detalle_prueba("Estrella", "Sara", "Dorado", producto=prod("p2"))]},
-                {"id": "33333333-cccc", "total": 2.0, "estado": "Pendiente", "created_at": "2026-11-15T10:00:00",
+                {"id": "33333333-cccc", "user_id": "u4", "total": 2.0, "estado": "Pendiente", "created_at": "2026-11-15T10:00:00",
                  "usuarios": {"nombre": "Marta Ruiz", "curso": "2DAM", "email": "mruiz07@g.educaand.es"},
                  "detalles_pedido": [_detalle_prueba("Arbol de Navidad", "Marta", "Verde", producto=prod("p3")),
                                      _detalle_prueba("Arbol de Navidad", "Jos\u00e9 Luis", "Verde", producto=prod("p3")),
@@ -863,10 +863,9 @@ if MODO_PRUEBA:
             raise HTTPException(status_code=400, detail="Indica color o cliente")
         return _respuesta_cola(_cola_impresion(_filtrar_pago([p for p in _pedidos(str(request.base_url)) if p["estado"] == estado], pago), estado == "Pendiente"), color, cliente, pack, orden, formato)
 
-    @app.get("/api/admin/exportar/pagos")
-    def exportar_pagos_prueba(request: Request):
-        return Response(content=_csv_pagos(_pedidos(str(request.base_url))).encode("utf-8"), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="pagos.csv"'})
+    @app.get("/api/admin/pagos")
+    def lista_pagos_prueba(request: Request):
+        return _lista_pagos(_pedidos(str(request.base_url)))
 
     @app.get("/api/admin/resumen")
     def resumen_prueba(request: Request):
@@ -892,6 +891,11 @@ if MODO_PRUEBA:
     def pagado_prueba(usuario_id: str, datos: PagadoUsuario):
         pagados = _ESTADO.setdefault("pagados", set())
         (pagados.add if datos.pagado else pagados.discard)(usuario_id)
+        for p in _pedidos("http://localhost:8000/"):
+            if p.get("user_id") == usuario_id and p["estado"] != "Cancelado":
+                for d in p["detalles_pedido"]:
+                    d["pagadas"] = (d.get("cantidad") or 1) if datos.pagado else 0
+                p["pagado"] = datos.pagado
         return {"mensaje": "Pago actualizado", "pagado": datos.pagado}
 
     @app.get("/api/admin/usuarios")
@@ -2793,17 +2797,15 @@ def _agregar_resumen(usuarios, pagados=None):
     }
 
 
-def _csv_pagos(pedidos: list) -> str:
-    """Lista de personas con lo que han pedido, separada en pagados y no pagados. CSV para Excel (separador ;)."""
-    import csv as _csv
-    import io as _io
+def _lista_pagos(pedidos: list) -> list:
+    """Una fila por persona: curso, cuantas bolas, sus nombres y el dinero (total, pagado y pendiente). Sin pedidos cancelados."""
     gente = {}
     for p in pedidos:
         if p.get("estado") == "Cancelado":
             continue
         u = p.get("usuarios") or {}
         clave = p.get("user_id") or (u.get("nombre"), u.get("curso"))
-        g = gente.setdefault(clave, {"nombre": u.get("nombre") or "Sin nombre", "curso": u.get("curso") or "", "bolas": 0, "nombres": [], "total": 0.0, "pagado": 0.0})
+        g = gente.setdefault(clave, {"user_id": p.get("user_id"), "nombre": u.get("nombre") or "Sin nombre", "curso": u.get("curso") or "", "bolas": 0, "nombres": [], "total": 0.0, "pagado": 0.0})
         for d in p.get("detalles_pedido") or []:
             cant = d.get("cantidad") or 1
             precio = float(d.get("precio_unitario") or 0)
@@ -2811,33 +2813,16 @@ def _csv_pagos(pedidos: list) -> str:
             g["total"] += precio * cant
             g["pagado"] += precio * min(d.get("pagadas") or 0, cant)
             texto = d.get("personalizacion")
-            etiqueta = f"{d.get('modelo') or 'Bola'}: {texto if texto and texto != 'Sin texto' else 'sin texto'}"
-            g["nombres"].append(etiqueta + (f" x{cant}" if cant > 1 else ""))
-
-    def euros_(v):
-        return f"{v:.2f}".replace(".", ",")
-
-    def fila(g):
-        pendiente = round(g["total"] - g["pagado"], 2)
-        estado = "Pagado" if pendiente <= 0 else ("Parcial" if g["pagado"] > 0 else "No pagado")
-        return [g["nombre"], g["curso"], g["bolas"], " | ".join(g["nombres"]), euros_(g["total"]), euros_(g["pagado"]), euros_(max(pendiente, 0)), estado]
-
-    ordenadas = sorted(gente.values(), key=lambda g: ((g["curso"] or "").lower(), (g["nombre"] or "").lower()))
-    pagados = [g for g in ordenadas if round(g["total"] - g["pagado"], 2) <= 0]
-    no_pagados = [g for g in ordenadas if round(g["total"] - g["pagado"], 2) > 0]
-    salida = _io.StringIO()
-    w = _csv.writer(salida, delimiter=";", lineterminator="\n")
-    cabecera = ["Nombre", "Curso", "Nº de bolas", "Bolas", "Total (€)", "Pagado (€)", "Pendiente (€)", "Estado"]
-    for titulo, lista in (("PAGADOS", pagados), ("NO PAGADOS", no_pagados)):
-        w.writerow([f"{titulo} ({len(lista)})"])
-        w.writerow(cabecera)
-        for g in lista:
-            w.writerow(fila(g))
-        w.writerow(["TOTAL", "", sum(g["bolas"] for g in lista), "", euros_(sum(g["total"] for g in lista)), euros_(sum(g["pagado"] for g in lista)),
-                    euros_(sum(max(g["total"] - g["pagado"], 0) for g in lista)), ""])
-        w.writerow([])
-    return "\ufeff" + salida.getvalue()
-
+            g["nombres"].append({"id": d.get("id"), "modelo": d.get("modelo") or "Bola", "nombre": texto if texto and texto != "Sin texto" else "", "cantidad": cant,
+                                 "pagada": (d.get("pagadas") or 0) >= cant})
+    salida = []
+    for g in sorted(gente.values(), key=lambda g: ((g["curso"] or "").lower(), (g["nombre"] or "").lower())):
+        g["total"] = round(g["total"], 2)
+        g["pagado"] = round(g["pagado"], 2)
+        g["pendiente"] = max(round(g["total"] - g["pagado"], 2), 0)
+        g["estado"] = "Pagado" if g["pendiente"] <= 0 else ("Parcial" if g["pagado"] > 0 else "No pagado")
+        salida.append(g)
+    return salida
 
 
 def _exigir_admin(authorization: Optional[str]):
@@ -2919,14 +2904,13 @@ def hoja_de_gastos(authorization: Optional[str] = Header(None)):
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
 
 
-@app.get("/api/admin/exportar/pagos")
-def exportar_pagos(authorization: Optional[str] = Header(None)):
-    """CSV con la lista de pagados y no pagados: nombre, curso, bolas, nombres de las bolas y dinero."""
+@app.get("/api/admin/pagos")
+def lista_pagos(authorization: Optional[str] = Header(None)):
+    """Personas con sus bolas y su dinero, para filtrar por pagado y por curso en el panel."""
     try:
         cliente = _exigir_admin(authorization)
-        pedidos = cliente.table("pedidos").select("id, user_id, estado, usuarios!user_id(nombre, curso), detalles_pedido(modelo, personalizacion, cantidad, precio_unitario, pagadas)").execute().data or []
-        return Response(content=_csv_pagos(pedidos).encode("utf-8"), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="pagos.csv"'})
+        pedidos = cliente.table("pedidos").select("id, user_id, estado, usuarios!user_id(nombre, curso), detalles_pedido(id, modelo, personalizacion, cantidad, precio_unitario, pagadas)").execute().data or []
+        return _lista_pagos(pedidos)
     except HTTPException:
         raise
     except Exception:

@@ -17,7 +17,8 @@ import Footer from '../componentes/footer';
 export default function NuevaClave() {
     const styles = useEstilos(estilosEscritorio, estilosMovil);
     const router = useRouter();
-    const [estado, setEstado] = useState<'comprobando' | 'listo' | 'invalido'>('comprobando');
+    const [estado, setEstado] = useState<'comprobando' | 'confirmar' | 'listo' | 'invalido'>('comprobando');
+    const [tokenHash, setTokenHash] = useState('');
     const [clave, setClave] = useState('');
     const [clave2, setClave2] = useState('');
     const [ver, setVer] = useState(false);
@@ -29,9 +30,17 @@ export default function NuevaClave() {
                 const url = new URL(window.location.href);
                 const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
                 const code = url.searchParams.get('code');
+                const tokenDelCorreo = url.searchParams.get('token_hash');
                 const acceso = hash.get('access_token');
                 const refresco = hash.get('refresh_token');
                 let ok = false;
+                if (tokenDelCorreo && url.searchParams.get('type') === 'recovery') {
+                    // El enlace se comprueba solo al pulsar el boton, asi los antivirus y filtros de correo no lo gastan al abrirlo
+                    setTokenHash(tokenDelCorreo);
+                    window.history.replaceState(null, '', window.location.pathname);
+                    setEstado('confirmar');
+                    return;
+                }
                 if (acceso && refresco) {
                     const { error } = await supabase.auth.setSession({ access_token: acceso, refresh_token: refresco });
                     ok = !error;
@@ -51,6 +60,14 @@ export default function NuevaClave() {
             }
         })();
     }, []);
+
+    async function continuar() {
+        if (cargando) return;
+        setCargando(true);
+        const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
+        setCargando(false);
+        setEstado(error ? 'invalido' : 'listo');
+    }
 
     async function guardar() {
         if (cargando) return;
@@ -80,6 +97,14 @@ export default function NuevaClave() {
                 <View style={styles.tarjetaLogin}>
                     <Text style={styles.titulo}>Contraseña nueva</Text>
                     {estado === 'comprobando' && <Text style={styles.avisoRecuperacion}>Comprobando el enlace...</Text>}
+                    {estado === 'confirmar' && (
+                        <View>
+                            <Text style={styles.avisoRecuperacion}>Pulsa el botón para elegir tu contraseña nueva.</Text>
+                            <Pressable style={[styles.botonLogin, cargando && { opacity: 0.7 }]} onPress={continuar} disabled={cargando} accessibilityLabel="Continuar">
+                                <Text style={styles.textoBoton}>{cargando ? 'Comprobando...' : 'Continuar'}</Text>
+                            </Pressable>
+                        </View>
+                    )}
                     {estado === 'invalido' && (
                         <View>
                             <Text style={styles.avisoRecuperacion} accessibilityLabel="Enlace no válido">
