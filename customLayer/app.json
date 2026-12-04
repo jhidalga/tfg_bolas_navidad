@@ -22,7 +22,7 @@
     },
     "web": {
       "output": "single",
-      "name": "Adornos navideños | IES Laguna de Tollón",
+      "name": "Adornos y Bolas de Navidad | IES Laguna de Tollón",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [

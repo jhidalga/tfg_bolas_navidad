@@ -26,7 +26,7 @@ export type Tema = {
 };
 
 const NAVIDAD: Tema = {
-    nombre: 'navidad', etiqueta: 'Navidad', marca: 'Adornos navideños', descripcion: 'Noche dorada: burdeos, crema y dorado, con luces, nieve y adornos.',
+    nombre: 'navidad', etiqueta: 'Navidad', marca: 'Adornos y Bolas de Navidad', descripcion: 'Noche dorada: burdeos, crema y dorado, con luces, nieve y adornos.',
     mapa: {},
     fondo: '#3d0b0f radial-gradient(ellipse at 50% 0,#7a1d20 0%,#4a0f12 55%,#2e070a 100%) fixed',
     luces: true, bienvenida: 'adornos', letrero: 'abeto', nieve: 'copos',
