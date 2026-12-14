@@ -27,3 +27,20 @@ export function useDepartamentos(): string[] {
     }, []);
     return lista;
 }
+
+/**
+ * Etapas y cursos. Empieza con los de por defecto y los sustituye por los
+ * guardados en la base de datos, que se editan desde el panel de administracion.
+ */
+export function useGrupos(): { grupos: Record<string, string[]>; todos: string[] } {
+    const [grupos, setGrupos] = useState<Record<string, string[]>>(GRUPOS);
+    useEffect(() => {
+        let vivo = true;
+        fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/cursos`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => { if (vivo && d && typeof d === 'object' && Object.keys(d).length > 0) setGrupos(d); })
+            .catch(() => {});
+        return () => { vivo = false; };
+    }, []);
+    return { grupos, todos: Object.values(grupos).flat() };
+}

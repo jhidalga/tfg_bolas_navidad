@@ -7,7 +7,7 @@ import { useEsMovilWeb } from '../../lib/responsive';
 import { euros } from '../../lib/formato';
 import Toast from 'react-native-toast-message';
 import Desplegable from '../../componentes/desplegable';
-import { useDepartamentos, TODOS_LOS_CURSOS } from '../../lib/cursos';
+import { useDepartamentos, useGrupos } from '../../lib/cursos';
 
 const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
 
@@ -69,7 +69,8 @@ export default function ResumenAdmin() {
         })();
     }, []);
 
-    const cursos = ['Todos', ...TODOS_LOS_CURSOS];
+    const { todos: todosLosCursos } = useGrupos();
+    const cursos = ['Todos', ...todosLosCursos];
     const departamentos = useDepartamentos();
     const deptos = ['Todos', ...departamentos];
 

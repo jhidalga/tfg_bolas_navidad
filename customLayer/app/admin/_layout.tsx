@@ -32,6 +32,7 @@ export default function AdminLayout() {
     const esRutaTema = segments.includes('tema');
     const esRutaAvisos = segments.includes('avisos');
     const esRutaDeptos = segments.includes('departamentos');
+    const esRutaCursos = segments.includes('cursos');
 
     useEffect(() => {
         /**
@@ -151,6 +152,12 @@ export default function AdminLayout() {
                         onPress={() => { setMenuVisible(false); router.push('/admin/departamentos' as any); }}
                     >
                         <Text style={[styles.texto, esRutaDeptos && styles.textoActivo]}><FontAwesome5 name="building" size={24} color="white" /> Departamentos</Text>
+                    </Pressable>
+                    <Pressable 
+                        style={[styles.opcion, esRutaCursos && styles.activa]} 
+                        onPress={() => { setMenuVisible(false); router.push('/admin/cursos' as any); }}
+                    >
+                        <Text style={[styles.texto, esRutaCursos && styles.textoActivo]}><FontAwesome5 name="graduation-cap" size={24} color="white" /> Cursos</Text>
                     </Pressable>
                 </View>
                 

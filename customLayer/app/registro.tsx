@@ -13,7 +13,7 @@ import Toast from 'react-native-toast-message';
 import { toastConfig } from '../componentes/avisos';
 import { Picker } from '@react-native-picker/picker';
 import { tc } from '../lib/tema';
-import { useDepartamentos, GRUPOS } from '../lib/cursos';
+import { useDepartamentos, useGrupos } from '../lib/cursos';
 import { normalizarNombre } from '../lib/formato';
 
 export default function Registro() {
@@ -25,6 +25,7 @@ export default function Registro() {
     const [verContrasena, setVerContrasena] = useState(false);
     const [curso, setCurso] = useState('');
     const departamentos = useDepartamentos();
+    const { grupos: GRUPOS } = useGrupos();
     const [profesor, setProfesor] = useState(false);
     const [nombre, setNombre] = useState('');
     const [apellido1, setApellido1] = useState('');

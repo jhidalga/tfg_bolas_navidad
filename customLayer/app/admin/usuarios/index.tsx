@@ -10,7 +10,7 @@ import Toast from 'react-native-toast-message';
 import { plural } from '../../../lib/formato';
 import { useConfirmar } from '../../../componentes/confirmar';
 import Desplegable from '../../../componentes/desplegable';
-import { useDepartamentos, TODOS_LOS_CURSOS } from '../../../lib/cursos';
+import { useDepartamentos, useGrupos } from '../../../lib/cursos';
 
 const ORDENES = ['Nombre', 'Email', 'Curso', 'Profesor', 'Pedidos', 'Rol'];
 const INICIA_DESC = ['Profesor', 'Pedidos', 'Rol'];
@@ -121,7 +121,8 @@ export default function GestorUsuariosAdmin() {
         setDescendente(col === 'Pedidos');
     };
 
-    const cursos = ['Todos', ...TODOS_LOS_CURSOS];
+    const { todos: todosLosCursos } = useGrupos();
+    const cursos = ['Todos', ...todosLosCursos];
     const departamentos = useDepartamentos();
     const deptos = ['Todos', ...departamentos];
 

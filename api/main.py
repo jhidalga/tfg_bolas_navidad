@@ -234,6 +234,10 @@ class IncidenciaRegistro(BaseModel):
 class EstadoIncidencia(BaseModel):
     estado: str
 
+class CursoNuevo(BaseModel):
+    etapa: str = Field(..., max_length=40)
+    nombre: str = Field(..., max_length=60)
+
 class DepartamentoNuevo(BaseModel):
     nombre: str = Field(..., max_length=60)
 
@@ -1069,6 +1073,30 @@ if MODO_PRUEBA:
     @app.get("/api/registro/permitido")
     def correo_permitido_prueba(correo: str):
         return {"permitido": any(i["correo"].lower() == correo.lower() and i["estado"] == "Aprobada" for i in _INCIDENCIAS)}
+
+    _CURSOS = {k: list(v) for k, v in _GRUPOS_BASE.items()}
+
+    @app.get("/api/cursos")
+    def cursos_prueba():
+        return _CURSOS
+
+    @app.post("/api/admin/cursos")
+    def crear_curso_prueba(datos: CursoNuevo, request: Request):
+        e, n = " ".join(datos.etapa.split()), " ".join(datos.nombre.split())
+        if not e or not n:
+            raise HTTPException(status_code=400, detail="Escribe etapa y curso")
+        lista = _CURSOS.setdefault(e, [])
+        if n.lower() not in [c.lower() for c in lista]:
+            lista.append(n)
+        return _CURSOS
+
+    @app.delete("/api/admin/cursos")
+    def borrar_curso_prueba(etapa: str, nombre: str, request: Request):
+        if nombre in _CURSOS.get(etapa, []):
+            _CURSOS[etapa].remove(nombre)
+            if not _CURSOS[etapa]:
+                del _CURSOS[etapa]
+        return _CURSOS
 
     _DEPARTAMENTOS = ["Informática", "Lengua", "Educación Física", "Dibujo", "Música", "Religión", "Cultura Clásica", "Geografía", "Tecnología", "Inglés", "Matemáticas", "Física y Química", "Biología", "Filosofía"]
 
@@ -3035,6 +3063,22 @@ def correo_permitido(correo: str, request: Request):
         return {"permitido": False}
 
 
+_GRUPOS_BASE = {
+    "ESO": [f"{n}º ESO {l}" for n in range(1, 5) for l in "ABCD"],
+    "Bachillerato": [f"{n}º Bach {l}" for n in range(1, 3) for l in "AB"],
+    "SMR": ["1º SMR", "2º SMR"],
+    "DAM": ["1º DAM", "2º DAM"],
+}
+
+
+def _agrupar_cursos(cliente):
+    filas = cliente.table("cursos").select("etapa, nombre").order("orden").execute().data or []
+    grupos = {}
+    for f in filas:
+        grupos.setdefault(f["etapa"], []).append(f["nombre"])
+    return grupos
+
+
 _DEPARTAMENTOS_BASE = ["Informática", "Lengua", "Educación Física", "Dibujo", "Música", "Religión", "Cultura Clásica", "Geografía", "Tecnología", "Inglés", "Matemáticas", "Física y Química", "Biología", "Filosofía"]
 
 
@@ -3081,6 +3125,45 @@ def borrar_departamento(nombre: str, authorization: Optional[str] = Header(None)
         raise
     except Exception:
         raise HTTPException(status_code=500, detail="No se pudo borrar el departamento")
+
+
+@app.get("/api/cursos")
+def listar_cursos(request: Request):
+    """Publico: etapas y cursos que salen en el registro de alumnos."""
+    _limitar(request, "cursos", 120, 600)
+    try:
+        return _agrupar_cursos(create_client(SUPABASE_URL, SUPABASE_KEY)) or _GRUPOS_BASE
+    except Exception:
+        return _GRUPOS_BASE
+
+
+@app.post("/api/admin/cursos")
+def crear_curso(datos: CursoNuevo, authorization: Optional[str] = Header(None)):
+    etapa, nombre = " ".join(datos.etapa.split()), " ".join(datos.nombre.split())
+    if not etapa or not nombre:
+        raise HTTPException(status_code=400, detail="Escribe etapa y curso")
+    try:
+        cliente = _exigir_admin(authorization)
+        existentes = [c.lower() for c in _agrupar_cursos(cliente).get(etapa, [])]
+        if nombre.lower() not in existentes:
+            cliente.table("cursos").insert({"etapa": etapa, "nombre": nombre}, returning="minimal").execute()
+        return _agrupar_cursos(cliente)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="No se pudo añadir el curso")
+
+
+@app.delete("/api/admin/cursos")
+def borrar_curso(etapa: str, nombre: str, authorization: Optional[str] = Header(None)):
+    try:
+        cliente = _exigir_admin(authorization)
+        cliente.table("cursos").delete().eq("etapa", etapa).eq("nombre", nombre).execute()
+        return _agrupar_cursos(cliente)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="No se pudo borrar el curso")
 
 
 @app.get("/api/admin/incidencias")
