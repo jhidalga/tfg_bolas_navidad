@@ -10,7 +10,7 @@ import Toast from 'react-native-toast-message';
 import { plural } from '../../../lib/formato';
 import { useConfirmar } from '../../../componentes/confirmar';
 import Desplegable from '../../../componentes/desplegable';
-import { DEPARTAMENTOS, TODOS_LOS_CURSOS } from '../../../lib/cursos';
+import { useDepartamentos, TODOS_LOS_CURSOS } from '../../../lib/cursos';
 
 const ORDENES = ['Nombre', 'Email', 'Curso', 'Profesor', 'Pedidos', 'Rol'];
 const INICIA_DESC = ['Profesor', 'Pedidos', 'Rol'];
@@ -122,7 +122,8 @@ export default function GestorUsuariosAdmin() {
     };
 
     const cursos = ['Todos', ...TODOS_LOS_CURSOS];
-    const deptos = ['Todos', ...DEPARTAMENTOS];
+    const departamentos = useDepartamentos();
+    const deptos = ['Todos', ...departamentos];
 
     /**
      * Filtra la lista en memoria por texto, curso, departamento, rol y profesor.

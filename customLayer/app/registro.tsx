@@ -13,7 +13,7 @@ import Toast from 'react-native-toast-message';
 import { toastConfig } from '../componentes/avisos';
 import { Picker } from '@react-native-picker/picker';
 import { tc } from '../lib/tema';
-import { DEPARTAMENTOS, GRUPOS } from '../lib/cursos';
+import { useDepartamentos, GRUPOS } from '../lib/cursos';
 import { normalizarNombre } from '../lib/formato';
 
 export default function Registro() {
@@ -24,6 +24,7 @@ export default function Registro() {
     const [contrasena2, setContrasena2] = useState('');
     const [verContrasena, setVerContrasena] = useState(false);
     const [curso, setCurso] = useState('');
+    const departamentos = useDepartamentos();
     const [profesor, setProfesor] = useState(false);
     const [nombre, setNombre] = useState('');
     const [apellido1, setApellido1] = useState('');
@@ -265,7 +266,7 @@ export default function Registro() {
                             <Text style={styles.etiqueta}>Departamento *</Text>
                             <Picker selectedValue={curso} onValueChange={setCurso} style={styles.input}>
                                 <Picker.Item label='Elige departamento' value='' />
-                                {DEPARTAMENTOS.map((d) => <Picker.Item key={d} label={d} value={d} />)}
+                                {departamentos.map((d) => <Picker.Item key={d} label={d} value={d} />)}
                             </Picker>
                         </>
                     ) : (

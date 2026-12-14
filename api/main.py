@@ -234,6 +234,9 @@ class IncidenciaRegistro(BaseModel):
 class EstadoIncidencia(BaseModel):
     estado: str
 
+class DepartamentoNuevo(BaseModel):
+    nombre: str = Field(..., max_length=60)
+
 class UsuarioUpdate(BaseModel):
     nombre: Optional[str] = Field(None, max_length=120)
     curso: Optional[str] = Field(None, max_length=60)
@@ -1066,6 +1069,27 @@ if MODO_PRUEBA:
     @app.get("/api/registro/permitido")
     def correo_permitido_prueba(correo: str):
         return {"permitido": any(i["correo"].lower() == correo.lower() and i["estado"] == "Aprobada" for i in _INCIDENCIAS)}
+
+    _DEPARTAMENTOS = ["Informática", "Lengua", "Educación Física", "Dibujo", "Música", "Religión", "Cultura Clásica", "Geografía", "Tecnología", "Inglés", "Matemáticas", "Física y Química", "Biología", "Filosofía"]
+
+    @app.get("/api/departamentos")
+    def departamentos_prueba():
+        return _DEPARTAMENTOS
+
+    @app.post("/api/admin/departamentos")
+    def crear_departamento_prueba(datos: DepartamentoNuevo, request: Request):
+        n = " ".join(datos.nombre.split())
+        if not n:
+            raise HTTPException(status_code=400, detail="Escribe un nombre")
+        if n.lower() not in [d.lower() for d in _DEPARTAMENTOS]:
+            _DEPARTAMENTOS.append(n)
+        return _DEPARTAMENTOS
+
+    @app.delete("/api/admin/departamentos/{nombre}")
+    def borrar_departamento_prueba(nombre: str, request: Request):
+        if nombre in _DEPARTAMENTOS:
+            _DEPARTAMENTOS.remove(nombre)
+        return _DEPARTAMENTOS
 
     @app.get("/api/admin/incidencias")
     def incidencias_prueba(request: Request):
@@ -3009,6 +3033,54 @@ def correo_permitido(correo: str, request: Request):
         return {"permitido": bool(r.data)}
     except Exception:
         return {"permitido": False}
+
+
+_DEPARTAMENTOS_BASE = ["Informática", "Lengua", "Educación Física", "Dibujo", "Música", "Religión", "Cultura Clásica", "Geografía", "Tecnología", "Inglés", "Matemáticas", "Física y Química", "Biología", "Filosofía"]
+
+
+def _lista_departamentos(cliente):
+    filas = cliente.table("departamentos").select("nombre").order("nombre").execute().data or []
+    return [f["nombre"] for f in filas]
+
+
+@app.get("/api/departamentos")
+def listar_departamentos(request: Request):
+    """Publico: departamentos que salen en el registro de profesores."""
+    _limitar(request, "departamentos", 120, 600)
+    try:
+        lista = _lista_departamentos(create_client(SUPABASE_URL, SUPABASE_KEY))
+        return lista or _DEPARTAMENTOS_BASE
+    except Exception:
+        return _DEPARTAMENTOS_BASE
+
+
+@app.post("/api/admin/departamentos")
+def crear_departamento(datos: DepartamentoNuevo, authorization: Optional[str] = Header(None)):
+    nombre = " ".join(datos.nombre.split())
+    if not nombre:
+        raise HTTPException(status_code=400, detail="Escribe un nombre")
+    try:
+        cliente = _exigir_admin(authorization)
+        existentes = _lista_departamentos(cliente)
+        if nombre.lower() not in [d.lower() for d in existentes]:
+            cliente.table("departamentos").insert({"nombre": nombre}, returning="minimal").execute()
+        return _lista_departamentos(cliente)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="No se pudo añadir el departamento")
+
+
+@app.delete("/api/admin/departamentos/{nombre}")
+def borrar_departamento(nombre: str, authorization: Optional[str] = Header(None)):
+    try:
+        cliente = _exigir_admin(authorization)
+        cliente.table("departamentos").delete().eq("nombre", nombre).execute()
+        return _lista_departamentos(cliente)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="No se pudo borrar el departamento")
 
 
 @app.get("/api/admin/incidencias")

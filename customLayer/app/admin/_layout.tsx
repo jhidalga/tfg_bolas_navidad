@@ -31,6 +31,7 @@ export default function AdminLayout() {
     const esRutaHoja = segments.includes('hoja');
     const esRutaTema = segments.includes('tema');
     const esRutaAvisos = segments.includes('avisos');
+    const esRutaDeptos = segments.includes('departamentos');
 
     useEffect(() => {
         /**
@@ -144,6 +145,12 @@ export default function AdminLayout() {
                         onPress={() => { setMenuVisible(false); router.push('/admin/avisos' as any); }}
                     >
                         <Text style={[styles.texto, esRutaAvisos && styles.textoActivo]}><FontAwesome5 name="bell" size={24} color="white" /> Avisos</Text>
+                    </Pressable>
+                    <Pressable 
+                        style={[styles.opcion, esRutaDeptos && styles.activa]} 
+                        onPress={() => { setMenuVisible(false); router.push('/admin/departamentos' as any); }}
+                    >
+                        <Text style={[styles.texto, esRutaDeptos && styles.textoActivo]}><FontAwesome5 name="building" size={24} color="white" /> Departamentos</Text>
                     </Pressable>
                 </View>
                 
