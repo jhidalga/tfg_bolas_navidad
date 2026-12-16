@@ -11,6 +11,8 @@ import { plural } from '../../../lib/formato';
 import { useConfirmar } from '../../../componentes/confirmar';
 import Desplegable from '../../../componentes/desplegable';
 import { useDepartamentos, useGrupos } from '../../../lib/cursos';
+import { aEnlace } from '../../../lib/enlace';
+import { useFiltroGuardado, useEsPrimeraVez } from '../../../lib/filtroGuardado';
 
 const ORDENES = ['Nombre', 'Email', 'Curso', 'Profesor', 'Pedidos', 'Rol'];
 const INICIA_DESC = ['Profesor', 'Pedidos', 'Rol'];
@@ -30,20 +32,22 @@ export default function GestorUsuariosAdmin() {
     const { confirmar, dialogo } = useConfirmar();
     const [cargando, setCargando] = useState(true);
     const [usuarios, setUsuarios] = useState<any[]>([]);
-    const [busqueda, setBusqueda] = useState('');
-    const [curso, setCurso] = useState('Todos');
-    const [depto, setDepto] = useState('Todos');
-    const [rol, setRol] = useState('Todos');
-    const [prof, setProf] = useState('Todos');
-    const [orden, setOrden] = useState('Nombre');
-    const [descendente, setDescendente] = useState(false);
+    const [busqueda, setBusqueda] = useFiltroGuardado('usuarios.busqueda', '');
+    const [curso, setCurso] = useFiltroGuardado('usuarios.curso', 'Todos');
+    const [depto, setDepto] = useFiltroGuardado('usuarios.depto', 'Todos');
+    const [rol, setRol] = useFiltroGuardado('usuarios.rol', 'Todos');
+    const [prof, setProf] = useFiltroGuardado('usuarios.prof', 'Todos');
+    const [orden, setOrden] = useFiltroGuardado('usuarios.orden', 'Nombre');
+    const [descendente, setDescendente] = useFiltroGuardado('usuarios.desc', false);
     const [abierto, setAbierto] = useState<string | null>(null);
-    const [paginaActual, setPaginaActual] = useState(1);
+    const [paginaActual, setPaginaActual] = useFiltroGuardado('usuarios.pagina', 1);
     const itemsPorPagina = 12;
 
     useEffect(() => { cargarUsuarios(); }, []);
 
+    const primeraVez = useEsPrimeraVez();
     useEffect(() => {
+        if (primeraVez.current) return;
         setPaginaActual(1);
     }, [busqueda, curso, depto, rol, prof, orden, descendente]);
 
@@ -219,10 +223,10 @@ export default function GestorUsuariosAdmin() {
 
                         {usuariosPaginados.map((u) => (
                             <View key={u.id} style={styles.fila}>
-                                <Pressable style={styles.colNombre} onPress={() => router.push(`/admin/usuarios/${u.id}` as any)} accessibilityLabel={`Abrir el perfil de ${u.nombre || u.email}`}>
+                                <Pressable style={styles.colNombre} {...aEnlace(`/admin/usuarios/${u.id}`, () => router.push(`/admin/usuarios/${u.id}` as any))} accessibilityLabel={`Abrir el perfil de ${u.nombre || u.email}`}>
                                     <Text style={[styles.txtNormal, { color: '#1d4ed8', textDecorationLine: 'underline' }]} numberOfLines={1}>{u.nombre || '-'}</Text>
                                 </Pressable>
-                                <Pressable style={styles.colEmail} onPress={() => router.push(`/admin/usuarios/${u.id}` as any)}>
+                                <Pressable style={styles.colEmail} {...aEnlace(`/admin/usuarios/${u.id}`, () => router.push(`/admin/usuarios/${u.id}` as any))}>
                                     <Text style={styles.txtSecundario} numberOfLines={1}>{u.email}</Text>
                                 </Pressable>
                                 

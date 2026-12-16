@@ -14,6 +14,7 @@ import { supabase } from '../lib/supabase';
 import { avisarCarrito } from '../lib/contadorCarrito';
 import { euros, plural } from '../lib/formato';
 import { tc } from '../lib/tema';
+import { aEnlace } from '../lib/enlace';
 
 /**
  * Estructura de datos que representa un producto añadido al carrito.
@@ -226,7 +227,7 @@ export default function PantallaCarrito() {
                 ) : carrito.length === 0 ? (
                     <View style={{ alignItems: 'center', gap: 16, marginTop: 50 }}>
                         <Text style={[styles.textoVacio, { marginTop: 0 }]}>Tu carrito está vacío.</Text>
-                        <TouchableOpacity onPress={() => router.push('/inicio')} style={{ backgroundColor: tc('#a52a2a'), paddingVertical: 12, paddingHorizontal: 22, borderRadius: 10 }}>
+                        <TouchableOpacity {...aEnlace('/inicio', () => router.push('/inicio'))} style={{ backgroundColor: tc('#a52a2a'), paddingVertical: 12, paddingHorizontal: 22, borderRadius: 10 }}>
                             <Text style={{ color: '#fff', fontWeight: '600' }}>Ver las bolas</Text>
                         </TouchableOpacity>
                     </View>

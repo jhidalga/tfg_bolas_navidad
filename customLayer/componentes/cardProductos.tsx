@@ -4,6 +4,7 @@ import { View, Text, Image, Pressable, Animated } from 'react-native';
 import { styles as estilosEscritorio } from '../styles/card/card.styles';
 import { styles as estilosMovil } from '../styles/card/card.styles.movil';
 import { useEstilos } from '../lib/responsive';
+import { aEnlace } from '../lib/enlace';
 
 /**
  * Propiedades para el componente CardProducto.
@@ -27,6 +28,7 @@ export interface CardProps {
     oferta?: any;
     /** Función que se ejecuta al presionar la tarjeta */
     onPress: () => void;
+    href?: string;
 }
 
 /**
@@ -45,7 +47,8 @@ export default function CardProducto({
     cantidadModelos, 
     cantidadColores, 
     deshabilitado, 
-    onPress 
+    onPress,
+    href
 }: CardProps) {
     const styles = useEstilos(estilosEscritorio, estilosMovil);
     const scaleAnim = useRef(new Animated.Value(1)).current;
@@ -81,7 +84,7 @@ export default function CardProducto({
             deshabilitado && styles.contenedorDeshabilitado
         ]}>
             <Pressable 
-                onPress={onPress}
+                {...aEnlace(href, onPress)}
                 onHoverIn={handleHoverIn}
                 onHoverOut={handleHoverOut}
                 style={{ flex: 1 }}

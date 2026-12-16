@@ -9,6 +9,7 @@ import { styles as estilosEscritorio } from '../styles/login/login.styles';
 import { styles as estilosMovil } from '../styles/login/login.styles.movil';
 import { useEstilos } from '../lib/responsive';
 import { tc } from '../lib/tema';
+import { aEnlace } from '../lib/enlace';
 
 /**
  * Formulario de inicio de sesion: correo, contrasena (con boton para verla), aviso de
@@ -91,11 +92,11 @@ export default function FormLogin({ alEntrar }: { alEntrar?: () => void }) {
                 <Text style={styles.textoBoton}>{cargando ? 'Entrando...' : 'Iniciar sesión'}</Text>
             </Pressable>
 
-            <Pressable onPress={() => router.push('/recuperar')} style={{ marginTop: 14, alignItems: 'center' }}>
+            <Pressable {...aEnlace('/recuperar', () => router.push('/recuperar'))} style={{ marginTop: 14, alignItems: 'center' }}>
                 <Text style={{ color: tc('#a52a2a'), fontWeight: '700', fontSize: 14 }}>¿Has olvidado tu contraseña?</Text>
             </Pressable>
 
-            <Pressable style={styles.botonVolver} onPress={() => router.push('/registro')}>
+            <Pressable style={styles.botonVolver} {...aEnlace('/registro', () => router.push('/registro'))}>
                 <Text style={styles.textoBotonVolver}>¿No tienes cuenta? Regístrate</Text>
             </Pressable>
         </View>

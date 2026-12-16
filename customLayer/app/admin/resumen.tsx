@@ -8,6 +8,7 @@ import { euros } from '../../lib/formato';
 import Toast from 'react-native-toast-message';
 import Desplegable from '../../componentes/desplegable';
 import { useDepartamentos, useGrupos } from '../../lib/cursos';
+import { useFiltroGuardado } from '../../lib/filtroGuardado';
 
 const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
 
@@ -46,11 +47,11 @@ export default function ResumenAdmin() {
     const [cargando, setCargando] = useState(true);
     const [filas, setFilas] = useState<Fila[]>([]);
     const [modelos, setModelos] = useState<string[]>([]);
-    const [busqueda, setBusqueda] = useState('');
-    const [curso, setCurso] = useState('Todos');
-    const [depto, setDepto] = useState('Todos');
+    const [busqueda, setBusqueda] = useFiltroGuardado('resumen.busqueda', '');
+    const [curso, setCurso] = useFiltroGuardado('resumen.curso', 'Todos');
+    const [depto, setDepto] = useFiltroGuardado('resumen.depto', 'Todos');
     const [abierto, setAbierto] = useState<'curso' | 'depto' | null>(null);
-    const [orden, setOrden] = useState<{ col: Columna; asc: boolean }>({ col: 'nombre', asc: true });
+    const [orden, setOrden] = useFiltroGuardado<{ col: Columna; asc: boolean }>('resumen.orden', { col: 'nombre', asc: true });
 
     useEffect(() => {
         (async () => {

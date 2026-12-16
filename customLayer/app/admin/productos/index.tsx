@@ -10,6 +10,7 @@ import { euros, plural } from '../../../lib/formato';
 import { ofertasActivas, aplicarOfertasLocal } from '../../../lib/tema';
 import Toast from 'react-native-toast-message';
 import Desplegable from '../../../componentes/desplegable';
+import { aEnlace } from '../../../lib/enlace';
 
 const ORDENES = ['Producto', 'Precio', 'Visibilidad', 'Personalizable', 'Estado'];
 /** Estas columnas empiezan con los "sí" arriba. El precio empieza con los más baratos. */
@@ -149,7 +150,7 @@ export default function AdminProductos() {
                             value={busqueda}
                             onChangeText={setBusqueda}
                         />
-                        <Pressable style={styles.btnNuevoHeader} onPress={() => router.push('/admin/productos/nuevo')}>
+                        <Pressable style={styles.btnNuevoHeader} {...aEnlace('/admin/productos/nuevo', () => router.push('/admin/productos/nuevo'))}>
                             <Text style={styles.txtNuevoHeader}>+ Nuevo Producto</Text>
                         </Pressable>
                     </View>
@@ -196,7 +197,7 @@ export default function AdminProductos() {
                             <Pressable
                                 key={prod.id}
                                 style={styles.fila}
-                                onPress={() => router.push(`/admin/productos/${prod.id}`)}
+                                {...aEnlace(`/admin/productos/${prod.id}`, () => router.push(`/admin/productos/${prod.id}`))}
                             >
                                 <View style={styles.colFoto}>
                                     <Image
@@ -287,7 +288,7 @@ export default function AdminProductos() {
                 )}
             </ScrollView>
 
-            <Pressable style={styles.btnNuevoFlotante} onPress={() => router.push('/admin/productos/nuevo')}>
+            <Pressable style={styles.btnNuevoFlotante} {...aEnlace('/admin/productos/nuevo', () => router.push('/admin/productos/nuevo'))}>
                 <Text style={styles.txtNuevoFlotante}>+</Text>
             </Pressable>
         </View>

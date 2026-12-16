@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { alCambiarCarrito } from '../lib/contadorCarrito';
 import { tc, temaActual } from '../lib/tema';
+import { aEnlace } from '../lib/enlace';
 
 let cachedEsAdmin: boolean | null = null;
 
@@ -133,11 +134,11 @@ export default function Navbar() {
                 <Text style={styles.logo}>{temaActual.marca}</Text>
             </View>
             <View style={styles.enlaces}>
-                <Pressable style={styles.boton} onPress={() => router.push('../inicio')}>
+                <Pressable style={styles.boton} {...aEnlace('/inicio', () => router.push('../inicio'))}>
                     <Ionicons name="home" size={24} color={tc("#f1cf8a")} />
                 </Pressable>
                 
-                <Pressable style={styles.boton} onPress={() => router.push('../carrito')}>
+                <Pressable style={styles.boton} {...aEnlace('/carrito', () => router.push('../carrito'))}>
                     <View>
                         <Ionicons name="cart" size={24} color={tc("#f1cf8a")} />
                         {enCarrito > 0 && (
@@ -148,16 +149,16 @@ export default function Navbar() {
                     </View>
                 </Pressable>
                 
-                <Pressable style={styles.boton} onPress={() => router.push('../pedidos')}>
+                <Pressable style={styles.boton} {...aEnlace('/pedidos', () => router.push('../pedidos'))}>
                     <FontAwesome5 name="box-open" size={22} color={tc("#f1cf8a")} />
                 </Pressable>
 
-                <Pressable style={styles.boton} onPress={() => router.push('../perfil')}>
+                <Pressable style={styles.boton} {...aEnlace('/perfil', () => router.push('../perfil'))}>
                     <FontAwesome name="user-circle" size={24} color={tc("#f1cf8a")} />
                 </Pressable>
 
                 {esAdmin && (
-                    <Pressable style={styles.botonAdmin} onPress={() => router.push('../admin')}>
+                    <Pressable style={styles.botonAdmin} {...aEnlace('/admin', () => router.push('../admin'))}>
                         <FontAwesome name="cogs" size={20} color={tc("#ffffff")} />
                     </Pressable>
                 )}

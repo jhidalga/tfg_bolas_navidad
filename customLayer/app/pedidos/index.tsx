@@ -10,6 +10,7 @@ import { useEstilos } from '../../lib/responsive';
 import { euros, fechaCorta, plural } from '../../lib/formato';
 import { Ionicons } from '@expo/vector-icons';
 import { tc } from '../../lib/tema';
+import { aEnlace } from '../../lib/enlace';
 
 /**
  * Pantalla que lista el historial de pedidos realizados por el usuario activo.
@@ -103,7 +104,7 @@ export default function MisPedidos() {
                                 <View key={pedido.id} style={styles.tarjeta}>
                                     <Pressable 
                                         style={styles.tarjetaInfo}
-                                        onPress={() => router.push(`/pedidos/${pedido.id}` as any)}
+                                        {...aEnlace(`/pedidos/${pedido.id}`, () => router.push(`/pedidos/${pedido.id}` as any))}
                                     >
                                         <View style={styles.filaTop}>
                                             <Text style={styles.idPedido}>{etiquetaPedido(pedido.usuarios, pedido.id, pedidos.length - indice)}</Text>

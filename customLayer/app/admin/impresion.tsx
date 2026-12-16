@@ -5,6 +5,8 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import Toast from 'react-native-toast-message';
 import { supabase } from '../../lib/supabase';
+import { aEnlace } from '../../lib/enlace';
+import { useFiltroGuardado } from '../../lib/filtroGuardado';
 
 /**
  * Cola de impresión.
@@ -16,10 +18,10 @@ export default function ColaImpresion() {
     const router = useRouter();
     const API = process.env.EXPO_PUBLIC_API_URL || '';
     const estado = 'Pendiente';   // los pedidos Completados no salen en la cola
-    const [pago, setPago] = useState<'todos' | 'pagados' | 'sin_pagar'>('todos');
+    const [pago, setPago] = useFiltroGuardado<'todos' | 'pagados' | 'sin_pagar'>('impresion.pago', 'todos');
     const [grupos, setGrupos] = useState<any[]>([]);
-    const [vista, setVista] = useState<'color' | 'persona'>('color');
-    const [orden, setOrden] = useState<'antiguos' | 'persona'>('antiguos');
+    const [vista, setVista] = useFiltroGuardado<'color' | 'persona'>('impresion.vista', 'color');
+    const [orden, setOrden] = useFiltroGuardado<'antiguos' | 'persona'>('impresion.orden', 'antiguos');
     const [cargando, setCargando] = useState(true);
     const [version, setVersion] = useState(0);
 
@@ -247,7 +249,7 @@ export default function ColaImpresion() {
                                     <Text style={{ color: '#111827', fontWeight: 'bold' }}>
                                         {l.cliente || 'Sin nombre'}{l.curso ? ` (${l.curso})` : ''}
                                     </Text>
-                                    <Pressable onPress={() => router.push(`/admin/pedidos/${l.pedido_id}` as any)}>
+                                    <Pressable {...aEnlace(`/admin/pedidos/${l.pedido_id}`, () => router.push(`/admin/pedidos/${l.pedido_id}` as any))}>
                                         <Text style={{ color: '#475569' }}>
                                             {l.personalizacion ? `nombre "${l.personalizacion}"` : 'sin texto'}{l.cantidad > 1 ? ` ×${l.cantidad}` : ''} · {l.color} · pedido #{l.pedido}
                                         </Text>
@@ -278,7 +280,7 @@ export default function ColaImpresion() {
 
                             {p.lineas.map((l: any, i: number) => (
                                 <View key={`${l.id}-${i}`} style={{ paddingVertical: 8, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: '#f1f5f9', marginTop: i === 0 ? 10 : 0 }}>
-                                    <Pressable onPress={() => router.push(`/admin/pedidos/${l.pedido_id}` as any)}>
+                                    <Pressable {...aEnlace(`/admin/pedidos/${l.pedido_id}`, () => router.push(`/admin/pedidos/${l.pedido_id}` as any))}>
                                         <Text style={{ color: '#111827' }}>
                                             {l.modelo} · {l.personalizacion ? 'nombre ' : ''}<Text style={{ fontWeight: 'bold' }}>{l.personalizacion ? `"${l.personalizacion}"` : 'sin texto'}</Text>{l.cantidad > 1 ? ` ×${l.cantidad}` : ''}
                                         </Text>

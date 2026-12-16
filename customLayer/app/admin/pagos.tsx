@@ -7,6 +7,7 @@ import { useEsMovilWeb } from '../../lib/responsive';
 import { euros } from '../../lib/formato';
 import Toast from 'react-native-toast-message';
 import Desplegable from '../../componentes/desplegable';
+import { useFiltroGuardado } from '../../lib/filtroGuardado';
 
 const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
 
@@ -24,10 +25,10 @@ export default function PagosAdmin() {
     const movil = useEsMovilWeb();
     const [cargando, setCargando] = useState(true);
     const [gente, setGente] = useState<Persona[]>([]);
-    const [filtro, setFiltro] = useState<Filtro>('no_pagados');
-    const [curso, setCurso] = useState('Todos');
+    const [filtro, setFiltro] = useFiltroGuardado<Filtro>('pagos.filtro', 'no_pagados');
+    const [curso, setCurso] = useFiltroGuardado('pagos.curso', 'Todos');
     const [abierto, setAbierto] = useState(false);
-    const [busqueda, setBusqueda] = useState('');
+    const [busqueda, setBusqueda] = useFiltroGuardado('pagos.busqueda', '');
 
     const cargar = async () => {
         const { data: { session } } = await supabase.auth.getSession();

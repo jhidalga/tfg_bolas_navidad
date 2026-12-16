@@ -8,6 +8,7 @@ import { useEstilos } from '../../lib/responsive';
 import Toast from 'react-native-toast-message';
 import FontAwesome5 from '@expo/vector-icons/build/FontAwesome5';
 import { Ionicons } from '@expo/vector-icons';
+import { aEnlace } from '../../lib/enlace';
 
 /**
  * Componente Layout de seguridad y navegación para la sección de Administración.
@@ -101,61 +102,61 @@ export default function AdminLayout() {
                 <View style={styles.menu}>
                     <Pressable 
                         style={[styles.opcion, esRutaPedidos && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin' as any); }}
+                        {...aEnlace('/admin', () => { setMenuVisible(false); router.push('/admin' as any); })}
                     >
                         <Text style={[styles.texto, esRutaPedidos && styles.textoActivo]}><FontAwesome5 name="box" size={24} color="white" /> Pedidos</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaProductos && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/productos' as any); }}
+                        {...aEnlace('/admin/productos', () => { setMenuVisible(false); router.push('/admin/productos' as any); })}
                     >
                         <Text style={[styles.texto, esRutaProductos && styles.textoActivo]}><FontAwesome5 name="boxes" size={24} color="white" /> Productos</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaUsuarios && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/usuarios' as any); }}
+                        {...aEnlace('/admin/usuarios', () => { setMenuVisible(false); router.push('/admin/usuarios' as any); })}
                     >
                         <Text style={[styles.texto, esRutaUsuarios && styles.textoActivo]}><FontAwesome5 name="users" size={24} color="white" /> Usuarios</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaResumen && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/resumen' as any); }}
+                        {...aEnlace('/admin/resumen', () => { setMenuVisible(false); router.push('/admin/resumen' as any); })}
                     >
                         <Text style={[styles.texto, esRutaResumen && styles.textoActivo]}><FontAwesome5 name="table" size={24} color="white" /> Resumen</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaPagos && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/pagos' as any); }}
+                        {...aEnlace('/admin/pagos', () => { setMenuVisible(false); router.push('/admin/pagos' as any); })}
                     >
                         <Text style={[styles.texto, esRutaPagos && styles.textoActivo]}><FontAwesome5 name="money-bill-wave" size={24} color="white" /> Pagos</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaHoja && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/hoja' as any); }}
+                        {...aEnlace('/admin/hoja', () => { setMenuVisible(false); router.push('/admin/hoja' as any); })}
                     >
                         <Text style={[styles.texto, esRutaHoja && styles.textoActivo]}><FontAwesome5 name="coins" size={24} color="white" /> Hoja de gastos</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaTema && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/tema' as any); }}
+                        {...aEnlace('/admin/tema', () => { setMenuVisible(false); router.push('/admin/tema' as any); })}
                     >
                         <Text style={[styles.texto, esRutaTema && styles.textoActivo]}><FontAwesome5 name="palette" size={24} color="white" /> Tema</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaAvisos && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/avisos' as any); }}
+                        {...aEnlace('/admin/avisos', () => { setMenuVisible(false); router.push('/admin/avisos' as any); })}
                     >
                         <Text style={[styles.texto, esRutaAvisos && styles.textoActivo]}><FontAwesome5 name="bell" size={24} color="white" /> Avisos</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaDeptos && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/departamentos' as any); }}
+                        {...aEnlace('/admin/departamentos', () => { setMenuVisible(false); router.push('/admin/departamentos' as any); })}
                     >
                         <Text style={[styles.texto, esRutaDeptos && styles.textoActivo]}><FontAwesome5 name="building" size={24} color="white" /> Departamentos</Text>
                     </Pressable>
                     <Pressable 
                         style={[styles.opcion, esRutaCursos && styles.activa]} 
-                        onPress={() => { setMenuVisible(false); router.push('/admin/cursos' as any); }}
+                        {...aEnlace('/admin/cursos', () => { setMenuVisible(false); router.push('/admin/cursos' as any); })}
                     >
                         <Text style={[styles.texto, esRutaCursos && styles.textoActivo]}><FontAwesome5 name="graduation-cap" size={24} color="white" /> Cursos</Text>
                     </Pressable>

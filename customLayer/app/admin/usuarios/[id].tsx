@@ -8,6 +8,7 @@ import { euros, plural } from '../../../lib/formato';
 import { useConfirmar } from '../../../componentes/confirmar';
 import { traducirError } from '../../../lib/errores';
 import { temaActual } from '../../../lib/tema';
+import { aEnlace } from '../../../lib/enlace';
 
 /** Igual que la tienda: si el modelo se llama Base o Único, la figura es el nombre del producto. */
 const figuraDe = (modelo?: string, producto?: string) =>
@@ -403,7 +404,7 @@ export default function PerfilUsuarioAdmin() {
                             </View>
 
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-                                <Pressable style={boton('#111827')} onPress={() => router.push(`/admin/pedidos/${p.id}` as any)}><Text style={{ color: '#fff', fontWeight: 'bold' }}>Ver pedido</Text></Pressable>
+                                <Pressable style={boton('#111827')} {...aEnlace(`/admin/pedidos/${p.id}`, () => router.push(`/admin/pedidos/${p.id}` as any))}><Text style={{ color: '#fff', fontWeight: 'bold' }}>Ver pedido</Text></Pressable>
                                 <Pressable style={boton('#2563eb')} onPress={() => correoPedido(p)}><Text style={{ color: '#fff', fontWeight: 'bold' }}>Preguntar por este pedido</Text></Pressable>
                                 {editable ? <Pressable style={boton('#16a34a')} onPress={() => (edit?.linea === 'nueva' && edit.pedido === p.id ? setEdit(null) : nuevaBola(p))}><Text style={{ color: '#fff', fontWeight: 'bold' }}>{edit?.linea === 'nueva' && edit.pedido === p.id ? 'Cerrar' : 'Añadir bola'}</Text></Pressable> : null}
                                 {anulable ? <Pressable style={boton('#dc2626')} onPress={() => anular(p)}><Text style={{ color: '#fff', fontWeight: 'bold' }}>Anular pedido</Text></Pressable> : null}

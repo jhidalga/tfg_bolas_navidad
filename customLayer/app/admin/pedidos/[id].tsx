@@ -11,6 +11,7 @@ import { styles as estilosMovil } from '../../../styles/adminDetallePedido/admin
 import { useEstilos } from '../../../lib/responsive';
 import { euros } from '../../../lib/formato';
 import { useConfirmar } from '../../../componentes/confirmar';
+import { aEnlace } from '../../../lib/enlace';
 
 /** Igual que la tienda: si el modelo se llama Base o Único, la figura es el nombre del producto. */
 const figuraDe = (modelo?: string, producto?: string) =>
@@ -302,7 +303,7 @@ export default function DetallesPedidoAdmin() {
             {datos.pedido.user_id ? (
                 <Pressable
                     style={{ backgroundColor: '#eff6ff', borderColor: '#2563eb', borderWidth: 1, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10, alignSelf: 'flex-start', marginBottom: 10 }}
-                    onPress={() => router.push(`/admin/usuarios/${datos.pedido.user_id}` as any)}
+                    {...aEnlace(`/admin/usuarios/${datos.pedido.user_id}`, () => router.push(`/admin/usuarios/${datos.pedido.user_id}` as any))}
                 >
                     <Text style={{ color: '#1d4ed8', fontWeight: 'bold' }}>Ver perfil de {(datos.usuario || datos.pedido.usuarios)?.nombre || 'usuario'}</Text>
                 </Pressable>

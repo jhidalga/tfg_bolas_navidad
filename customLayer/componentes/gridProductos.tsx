@@ -48,6 +48,7 @@ export default function Grid({ productos }: GridProps) {
                             cantidadModelos={item.modelos ? item.modelos.length : 0}
                             cantidadColores={item.colores ? item.colores.length : 0}
                             deshabilitado={item.deshabilitado}
+                            href={item.deshabilitado ? undefined : `/detalles?id=${item.id}`}
                             onPress={() => {
                                 if (item.deshabilitado) {
                                     Toast.show({

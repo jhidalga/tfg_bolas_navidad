@@ -16,6 +16,8 @@ import { euros, fechaCorta, plural } from '../../lib/formato';
 import { useConfirmar } from '../../componentes/confirmar';
 import Tutorial from '../../componentes/tutorial';
 import { traducirError } from '../../lib/errores';
+import { aEnlace } from '../../lib/enlace';
+import { useFiltroGuardado, useEsPrimeraVez } from '../../lib/filtroGuardado';
 
 /**
  * Pantalla principal del panel de administración para la gestión de pedidos.
@@ -30,7 +32,7 @@ export default function ListaPedidosAdmin() {
     const [pedidos, setPedidos] = useState<any[]>([]);
     
     const [openEstado, setOpenEstado] = useState(false);
-    const [filtroEstado, setFiltroEstado] = useState<string[]>([]);
+    const [filtroEstado, setFiltroEstado] = useFiltroGuardado<string[]>('pedidos.estado', []);
     const [itemsEstado, setItemsEstado] = useState([
         { label: 'Pendiente', value: 'Pendiente' },
         { label: 'Completado', value: 'Completado' },
@@ -39,24 +41,24 @@ export default function ListaPedidosAdmin() {
     ]);
 
     const [openPago, setOpenPago] = useState(false);
-    const [filtroPago, setFiltroPago] = useState<string[]>([]);
+    const [filtroPago, setFiltroPago] = useFiltroGuardado<string[]>('pedidos.pago', []);
     const [itemsPago, setItemsPago] = useState([
         { label: 'Pagados', value: 'pagados' },
         { label: 'Sin pagar', value: 'sin_pagar' }
     ]);
 
     const [openEmpaq, setOpenEmpaq] = useState(false);
-    const [filtroEmpaq, setFiltroEmpaq] = useState<string[]>([]);
+    const [filtroEmpaq, setFiltroEmpaq] = useFiltroGuardado<string[]>('pedidos.empaq', []);
     const [itemsEmpaq, setItemsEmpaq] = useState([
         { label: 'Pendientes de empaquetar', value: 'sin_empaquetar' },
         { label: 'Empaquetados', value: 'empaquetados' }
     ]);
 
     const [openCurso, setOpenCurso] = useState(false);
-    const [filtroCurso, setFiltroCurso] = useState<string[]>([]);
+    const [filtroCurso, setFiltroCurso] = useFiltroGuardado<string[]>('pedidos.curso', []);
     const [itemsCurso, setItemsCurso] = useState<{ label: string, value: string }[]>([]);
 
-    const [paginaActual, setPaginaActual] = useState(1);
+    const [paginaActual, setPaginaActual] = useFiltroGuardado('pedidos.pagina', 1);
     const itemsPorPagina = 12;
 
     const [modoEliminar, setModoEliminar] = useState(false);
@@ -73,7 +75,9 @@ export default function ListaPedidosAdmin() {
         return () => clearInterval(temporizador);
     }, []);
 
+    const primeraVez = useEsPrimeraVez();
     useEffect(() => {
+        if (primeraVez.current) return;
         setPaginaActual(1);
     }, [filtroEstado, filtroCurso, filtroPago, filtroEmpaq]);
 
@@ -347,10 +351,10 @@ export default function ListaPedidosAdmin() {
                 <View style={styles.contenedorAccionesHeader}>
                     {!modoEliminar ? (
                         <>
-                            <Pressable style={styles.btnExportar} onPress={() => router.push('/admin/impresion' as any)}>
+                            <Pressable style={styles.btnExportar} {...aEnlace('/admin/impresion', () => router.push('/admin/impresion' as any))}>
                                 <Text style={styles.txtBtnExportar}><FontAwesome5 name="print" size={14} color="white" /> Cola de impresión</Text>
                             </Pressable>
-                            <Pressable style={styles.btnExportar} onPress={() => router.push('/admin/incidencias' as any)}>
+                            <Pressable style={styles.btnExportar} {...aEnlace('/admin/incidencias', () => router.push('/admin/incidencias' as any))}>
                                 <Text style={styles.txtBtnExportar}><FontAwesome5 name="user-lock" size={14} color="white" /> Incidencias</Text>
                             </Pressable>
                             <Pressable style={styles.btnExportar} onPress={enviarAlExcel}>
@@ -476,13 +480,13 @@ export default function ListaPedidosAdmin() {
                                     <View key={pedido.id} style={styles.tarjeta}>
                                         <Pressable
                                             style={[styles.tarjetaInfo, modoEliminar && isSelected && styles.tarjetaSeleccionada]}
-                                            onPress={() => {
+                                            {...aEnlace(modoEliminar ? null : `/admin/pedidos/${pedido.id}`, () => {
                                                 if (modoEliminar) {
                                                     seleccionarEliminar(pedido.id);
                                                 } else {
                                                     router.push(`/admin/pedidos/${pedido.id}` as any);
                                                 }
-                                            }}
+                                            })}
                                         >
                                             <View style={styles.filaTop}>
                                                 <View style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
@@ -504,7 +508,7 @@ export default function ListaPedidosAdmin() {
                                                 <Text style={styles.txtDato}><FontAwesome name="calendar" size={16} color="black" /> {fechaCorta(pedido.created_at)}</Text>
                                                 <Pressable
                                                     disabled={modoEliminar || !pedido.user_id}
-                                                    onPress={() => router.push(`/admin/usuarios/${pedido.user_id}` as any)}
+                                                    {...aEnlace(modoEliminar || !pedido.user_id ? null : `/admin/usuarios/${pedido.user_id}`, () => router.push(`/admin/usuarios/${pedido.user_id}` as any))}
                                                 >
                                                     <Text style={[styles.txtDato, pedido.user_id && !modoEliminar ? { color: '#2563eb', textDecorationLine: 'underline' } : null]}><FontAwesome5 name="user" size={14} color={pedido.user_id && !modoEliminar ? '#2563eb' : 'black'} /> {pedido.usuarios?.nombre || "Desconocido"}</Text>
                                                 </Pressable>

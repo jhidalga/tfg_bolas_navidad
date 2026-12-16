@@ -15,6 +15,7 @@ import { Picker } from '@react-native-picker/picker';
 import { tc } from '../lib/tema';
 import { useDepartamentos, useGrupos } from '../lib/cursos';
 import { normalizarNombre } from '../lib/formato';
+import { aEnlace } from '../lib/enlace';
 
 export default function Registro() {
     const styles = useEstilos(estilosEscritorio, estilosMovil);
@@ -324,7 +325,7 @@ export default function Registro() {
 
                     <Pressable
                         style={styles.botonVolver}
-                        onPress={() => router.push('/')}
+                        {...aEnlace('/', () => router.push('/'))}
                         disabled={cargando}
                     >
                         <Text style={styles.textoBotonVolver}>Volver</Text>

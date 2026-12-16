@@ -7,6 +7,7 @@ import { useEstilos } from '../lib/responsive';
 import { useRouter } from "expo-router";
 import Footer from '../componentes/footer';
 import FormLogin from '../componentes/formLogin';
+import { aEnlace } from '../lib/enlace';
 
 /**
  * Pantalla principal de inicio de sesión.
@@ -38,7 +39,7 @@ export default function Login() {
 
                     <FormLogin />
 
-                    <Pressable style={styles.botonVolver} onPress={() => router.push('/')}>
+                    <Pressable style={styles.botonVolver} {...aEnlace('/', () => router.push('/'))}>
                         <Text style={styles.textoBotonVolver}>Volver</Text>
                     </Pressable>
                 </View>

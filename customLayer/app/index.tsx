@@ -7,6 +7,7 @@ import { temaActual } from "../lib/tema";
 import Footer from "../componentes/footer";
 import Tutorial from "../componentes/tutorial";
 import { AdornosColgantes, GuirnaldaLuces } from "../componentes/adornos";
+import { aEnlace } from '../lib/enlace';
 
 /**
  * Pantalla de inicio de bienvenida (Landing Page).
@@ -30,11 +31,11 @@ export default function Index() {
           <Text style={styles.descripcion}>Dpto. Informática | 2º DAM</Text>
 
           <View style={styles.botones}>
-            <Pressable style={styles.botonLogin} onPress={() => router.push('/login')}>
+            <Pressable style={styles.botonLogin} {...aEnlace('/login', () => router.push('/login'))}>
               <Text style={styles.textoBotonLogin}>Inicio de sesión</Text>
             </Pressable>
 
-            <Pressable style={styles.botonRegistro} onPress={() => router.push('/registro')}>
+            <Pressable style={styles.botonRegistro} {...aEnlace('/registro', () => router.push('/registro'))}>
               <Text style={styles.textoBotonRegistro}>Registro</Text>
             </Pressable>
           </View>
