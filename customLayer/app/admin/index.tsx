@@ -45,6 +45,13 @@ export default function ListaPedidosAdmin() {
         { label: 'Sin pagar', value: 'sin_pagar' }
     ]);
 
+    const [openEmpaq, setOpenEmpaq] = useState(false);
+    const [filtroEmpaq, setFiltroEmpaq] = useState<string[]>([]);
+    const [itemsEmpaq, setItemsEmpaq] = useState([
+        { label: 'Pendientes de empaquetar', value: 'sin_empaquetar' },
+        { label: 'Empaquetados', value: 'empaquetados' }
+    ]);
+
     const [openCurso, setOpenCurso] = useState(false);
     const [filtroCurso, setFiltroCurso] = useState<string[]>([]);
     const [itemsCurso, setItemsCurso] = useState<{ label: string, value: string }[]>([]);
@@ -68,7 +75,7 @@ export default function ListaPedidosAdmin() {
 
     useEffect(() => {
         setPaginaActual(1);
-    }, [filtroEstado, filtroCurso, filtroPago]);
+    }, [filtroEstado, filtroCurso, filtroPago, filtroEmpaq]);
 
     /**
      * Obtiene la lista completa de pedidos desde la API para el panel de administración.
@@ -233,9 +240,11 @@ export default function ListaPedidosAdmin() {
             const cursoUsuario = pedido.usuarios?.curso || "Desconocido";
             const coincideCurso = filtroCurso.length === 0 || filtroCurso.includes(cursoUsuario);
             const coincidePago = filtroPago.length === 0 || filtroPago.includes(pedido.pagado ? 'pagados' : 'sin_pagar');
-            return coincideEstado && coincideCurso && coincidePago;
+            const empaquetado = pedido.estado !== 'Cancelado' && sinEmpaquetar(pedido) === 0;
+            const coincideEmpaq = filtroEmpaq.length === 0 || (pedido.estado !== 'Cancelado' && filtroEmpaq.includes(empaquetado ? 'empaquetados' : 'sin_empaquetar'));
+            return coincideEstado && coincideCurso && coincidePago && coincideEmpaq;
         });
-    }, [pedidos, filtroEstado, filtroCurso, filtroPago]);
+    }, [pedidos, filtroEstado, filtroCurso, filtroPago, filtroEmpaq]);
 
     const totalPaginas = Math.ceil(pedidosFiltrados.length / itemsPorPagina);
     const pedidosPaginados = pedidosFiltrados.slice(
@@ -384,7 +393,7 @@ export default function ListaPedidosAdmin() {
                         mode="BADGE"
                         placeholder="Filtrar por Estado"
                         listMode="SCROLLVIEW"
-                        onOpen={() => { setOpenCurso(false); setOpenPago(false); }}
+                        onOpen={() => { setOpenCurso(false); setOpenPago(false); setOpenEmpaq(false); }}
                         style={styles.dropdown}
                         textStyle={styles.textoDropdown}
                         badgeStyle={styles.badgeDropdown}
@@ -403,7 +412,7 @@ export default function ListaPedidosAdmin() {
                         mode="BADGE"
                         placeholder="Filtrar por Curso"
                         listMode="SCROLLVIEW"
-                        onOpen={() => { setOpenEstado(false); setOpenPago(false); }}
+                        onOpen={() => { setOpenEstado(false); setOpenPago(false); setOpenEmpaq(false); }}
                         style={styles.dropdown}
                         textStyle={styles.textoDropdown}
                         badgeStyle={styles.badgeDropdown}
@@ -423,7 +432,27 @@ export default function ListaPedidosAdmin() {
                         mode="BADGE"
                         placeholder="Filtrar por Pago"
                         listMode="SCROLLVIEW"
-                        onOpen={() => { setOpenEstado(false); setOpenCurso(false); }}
+                        onOpen={() => { setOpenEstado(false); setOpenCurso(false); setOpenEmpaq(false); }}
+                        style={styles.dropdown}
+                        textStyle={styles.textoDropdown}
+                        badgeStyle={styles.badgeDropdown}
+                        badgeTextStyle={styles.textoBadgeDropdown}
+                        dropDownContainerStyle={styles.dropdownContainer}
+                    />
+                </View>
+                <View style={[styles.filtroWrapper, { zIndex: openEmpaq ? 3000 : 300 }]}>
+                    <DropDownPicker
+                        open={openEmpaq}
+                        value={filtroEmpaq}
+                        items={itemsEmpaq}
+                        setOpen={setOpenEmpaq}
+                        setValue={setFiltroEmpaq}
+                        setItems={setItemsEmpaq}
+                        multiple={true}
+                        mode="BADGE"
+                        placeholder="Filtrar por Empaquetado"
+                        listMode="SCROLLVIEW"
+                        onOpen={() => { setOpenEstado(false); setOpenCurso(false); setOpenPago(false); }}
                         style={styles.dropdown}
                         textStyle={styles.textoDropdown}
                         badgeStyle={styles.badgeDropdown}

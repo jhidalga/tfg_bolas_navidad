@@ -1074,7 +1074,7 @@ if MODO_PRUEBA:
     def correo_permitido_prueba(correo: str):
         return {"permitido": any(i["correo"].lower() == correo.lower() and i["estado"] == "Aprobada" for i in _INCIDENCIAS)}
 
-    _CURSOS = {k: list(v) for k, v in _GRUPOS_BASE.items()}
+    _CURSOS = {"ESO": [f"{n}º ESO {l}" for n in range(1, 5) for l in "ABCD"], "Bachillerato": [f"{n}º Bach {l}" for n in range(1, 3) for l in "AB"], "SMR": ["1º SMR", "2º SMR"], "DAM": ["1º DAM", "2º DAM"]}
 
     @app.get("/api/cursos")
     def cursos_prueba():
