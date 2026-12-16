@@ -373,6 +373,10 @@ export default function PerfilUsuarioAdmin() {
                                 <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                                     <Text style={{ backgroundColor: COLOR_ESTADO[p.estado] || '#64748b', color: '#fff', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.estado}</Text>
                                     <Text style={{ backgroundColor: p.pagado ? '#dcfce7' : '#fee2e2', color: p.pagado ? '#166534' : '#991b1b', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.pagado ? 'Pagado' : 'Sin pagar'}</Text>
+                                    {p.estado !== 'Cancelado' ? (() => {
+                                        const faltan = (p.lineas || []).reduce((t: number, l: any) => t + Math.max(0, (l.cantidad || 1) - (l.empaquetadas || 0)), 0);
+                                        return <Text style={{ backgroundColor: faltan === 0 ? '#dcfce7' : '#ffedd5', color: faltan === 0 ? '#166534' : '#9a3412', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{faltan === 0 ? 'Empaquetado' : `Sin empaquetar: ${faltan}`}</Text>;
+                                    })() : null}
                                 </View>
                             </View>
                             <Text style={{ color: '#64748b', marginTop: 4, fontSize: 13 }}>
@@ -385,7 +389,7 @@ export default function PerfilUsuarioAdmin() {
                                     <View key={l.id} style={{ paddingVertical: 6, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
                                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                                             <Text style={{ color: '#1e293b', flex: 1 }}>
-                                                {l.modelo} · {l.color}{l.personalizacion && l.personalizacion !== 'Sin texto' ? ` · "${l.personalizacion}"` : ''}{(l.cantidad || 1) > 1 ? ` · x${l.cantidad}` : ''}
+                                                {l.modelo} · {l.color}{l.personalizacion && l.personalizacion !== 'Sin texto' ? ` · "${l.personalizacion}"` : ''}{(l.cantidad || 1) > 1 ? ` · x${l.cantidad}` : ''}{p.estado !== 'Cancelado' ? ((l.empaquetadas || 0) >= (l.cantidad || 1) ? ' · ✓ empaquetada' : ' · sin empaquetar') : ''}
                                             </Text>
                                             {editable ? (
                                                 <View style={{ flexDirection: 'row', gap: 6 }}>

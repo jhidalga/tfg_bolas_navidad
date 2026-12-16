@@ -2299,7 +2299,7 @@ def _perfil_usuario(cliente, usuario_id: str):
     if not u:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     u = u[0]
-    peds = cliente.table("pedidos").select("id, estado, total, pagado, nota, created_at, detalles_pedido(id, producto_id, modelo, color, personalizacion, cantidad, precio_unitario)") \
+    peds = cliente.table("pedidos").select("id, estado, total, pagado, nota, created_at, detalles_pedido(id, producto_id, modelo, color, personalizacion, cantidad, precio_unitario, empaquetadas)") \
         .eq("user_id", usuario_id).order("created_at").execute().data or []
     salida = []
     for n, p in enumerate(peds, start=1):
