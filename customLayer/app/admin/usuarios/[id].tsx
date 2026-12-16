@@ -74,6 +74,17 @@ export default function PerfilUsuarioAdmin() {
         }
     };
     useEffect(() => { cargar(); }, [id]);
+
+    // Empaquetado: todo el pedido (etiqueta) o una linea (casilla). Recarga el perfil al guardar.
+    const empaquetar = async (ruta: string, cuerpo: any) => {
+        const { data: { session } } = await supabase.auth.getSession();
+        try {
+            const res = await fetch(`${API_URL}${ruta}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` }, body: JSON.stringify(cuerpo) });
+            if (res.ok) { await cargar(); return; }
+            const e = await res.json().catch(() => ({}));
+            Toast.show({ type: 'error', text1: traducirError(e.detail, 'No se pudo guardar') });
+        } catch { Toast.show({ type: 'error', text1: 'Error de conexión' }); }
+    };
     useEffect(() => {
         supabase.auth.getSession().then(({ data: { session } }) => {
             if (!session) return;
@@ -375,7 +386,7 @@ export default function PerfilUsuarioAdmin() {
                                     <Text style={{ backgroundColor: p.pagado ? '#dcfce7' : '#fee2e2', color: p.pagado ? '#166534' : '#991b1b', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.pagado ? 'Pagado' : 'Sin pagar'}</Text>
                                     {p.estado !== 'Cancelado' ? (() => {
                                         const faltan = (p.lineas || []).reduce((t: number, l: any) => t + Math.max(0, (l.cantidad || 1) - (l.empaquetadas || 0)), 0);
-                                        return <Text style={{ backgroundColor: faltan === 0 ? '#dcfce7' : '#ffedd5', color: faltan === 0 ? '#166534' : '#9a3412', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{faltan === 0 ? 'Empaquetado' : `Sin empaquetar: ${faltan}`}</Text>;
+                                        return <Pressable onPress={() => empaquetar(`/admin/pedidos/${p.id}/empaquetado`, { empaquetado: faltan > 0 })} accessibilityLabel="Empaquetado del pedido"><Text style={{ backgroundColor: faltan === 0 ? '#dcfce7' : '#ffedd5', color: faltan === 0 ? '#166534' : '#9a3412', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{faltan === 0 ? 'Empaquetado' : `Sin empaquetar: ${faltan}`}</Text></Pressable>;
                                     })() : null}
                                 </View>
                             </View>
@@ -389,10 +400,14 @@ export default function PerfilUsuarioAdmin() {
                                     <View key={l.id} style={{ paddingVertical: 6, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
                                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                                             <Text style={{ color: '#1e293b', flex: 1 }}>
-                                                {l.modelo} · {l.color}{l.personalizacion && l.personalizacion !== 'Sin texto' ? ` · "${l.personalizacion}"` : ''}{(l.cantidad || 1) > 1 ? ` · x${l.cantidad}` : ''}{p.estado !== 'Cancelado' ? ((l.empaquetadas || 0) >= (l.cantidad || 1) ? ' · ✓ empaquetada' : ' · sin empaquetar') : ''}
+                                                {l.modelo} · {l.color}{l.personalizacion && l.personalizacion !== 'Sin texto' ? ` · "${l.personalizacion}"` : ''}{(l.cantidad || 1) > 1 ? ` · x${l.cantidad}` : ''}
                                             </Text>
                                             {editable ? (
-                                                <View style={{ flexDirection: 'row', gap: 6 }}>
+                                                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                                                    <Pressable onPress={() => empaquetar(`/admin/lineas/${l.id}/empaquetadas`, { valor: (l.empaquetadas || 0) >= (l.cantidad || 1) ? 0 : (l.cantidad || 1) })} accessibilityRole="checkbox" accessibilityLabel="Empaquetado" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 6 }}>
+                                                        <Ionicons name={(l.empaquetadas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.empaquetadas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
+                                                        <Text style={{ color: '#475569', fontSize: 12 }}>Empaquetado</Text>
+                                                    </Pressable>
                                                     <Pressable onPress={() => (edit?.linea === l.id ? setEdit(null) : editar(p, l))} style={{ paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#dbeafe' }}>
                                                         <Text style={{ color: '#1d4ed8', fontWeight: 'bold', fontSize: 12 }}>{edit?.linea === l.id ? 'Cerrar' : 'Modificar'}</Text>
                                                     </Pressable>
