@@ -75,6 +75,25 @@ export default function PerfilUsuarioAdmin() {
     };
     useEffect(() => { cargar(); }, [id]);
 
+    // Pagado y Hecha (estado Completado) de todo el pedido: una peticion por linea, la ultima deja el pedido al dia.
+    const marcarTodas = async (p: any, ruta: 'pagadas' | 'hechas') => {
+        const lineas = p.lineas || [];
+        const todas = lineas.length > 0 && lineas.every((l: any) => (l[ruta] || 0) >= (l.cantidad || 1));
+        const { data: { session } } = await supabase.auth.getSession();
+        try {
+            for (const l of lineas) {
+                const n = todas ? 0 : (l.cantidad || 1);
+                const res = await fetch(`${API_URL}/admin/lineas/${l.id}/${ruta}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` }, body: JSON.stringify(ruta === 'hechas' ? { hechas: n } : { valor: n }) });
+                if (!res.ok) {
+                    const e = await res.json().catch(() => ({}));
+                    Toast.show({ type: 'error', text1: traducirError(e.detail, 'No se pudo guardar') });
+                    break;
+                }
+            }
+        } catch { Toast.show({ type: 'error', text1: 'Error de conexión' }); }
+        await cargar();
+    };
+
     // Empaquetado: todo el pedido (etiqueta) o una linea (casilla). Recarga el perfil al guardar.
     const empaquetar = async (ruta: string, cuerpo: any) => {
         const { data: { session } } = await supabase.auth.getSession();
@@ -382,8 +401,16 @@ export default function PerfilUsuarioAdmin() {
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
                                 <Text style={{ fontWeight: 'bold', color: '#0f172a', fontSize: 16 }}>{p.codigo}</Text>
                                 <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                                    <Text style={{ backgroundColor: COLOR_ESTADO[p.estado] || '#64748b', color: '#fff', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.estado}</Text>
-                                    <Text style={{ backgroundColor: p.pagado ? '#dcfce7' : '#fee2e2', color: p.pagado ? '#166534' : '#991b1b', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.pagado ? 'Pagado' : 'Sin pagar'}</Text>
+                                    {p.estado === 'Pendiente' || p.estado === 'Completado' ? (
+                                        <Pressable onPress={() => marcarTodas(p, 'hechas')} accessibilityLabel="Estado del pedido">
+                                            <Text style={{ backgroundColor: COLOR_ESTADO[p.estado] || '#64748b', color: '#fff', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.estado}</Text>
+                                        </Pressable>
+                                    ) : <Text style={{ backgroundColor: COLOR_ESTADO[p.estado] || '#64748b', color: '#fff', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.estado}</Text>}
+                                    {p.estado !== 'Cancelado' ? (
+                                        <Pressable onPress={() => marcarTodas(p, 'pagadas')} accessibilityLabel="Pagado del pedido">
+                                            <Text style={{ backgroundColor: p.pagado ? '#dcfce7' : '#fee2e2', color: p.pagado ? '#166534' : '#991b1b', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.pagado ? 'Pagado' : 'Sin pagar'}</Text>
+                                        </Pressable>
+                                    ) : <Text style={{ backgroundColor: p.pagado ? '#dcfce7' : '#fee2e2', color: p.pagado ? '#166534' : '#991b1b', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{p.pagado ? 'Pagado' : 'Sin pagar'}</Text>}
                                     {p.estado !== 'Cancelado' ? (() => {
                                         const faltan = (p.lineas || []).reduce((t: number, l: any) => t + Math.max(0, (l.cantidad || 1) - (l.empaquetadas || 0)), 0);
                                         return <Pressable onPress={() => empaquetar(`/admin/pedidos/${p.id}/empaquetado`, { empaquetado: faltan > 0 })} accessibilityLabel="Empaquetado del pedido"><Text style={{ backgroundColor: faltan === 0 ? '#dcfce7' : '#ffedd5', color: faltan === 0 ? '#166534' : '#9a3412', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, fontWeight: 'bold', fontSize: 12 }}>{faltan === 0 ? 'Empaquetado' : `Sin empaquetar: ${faltan}`}</Text></Pressable>;
@@ -404,6 +431,16 @@ export default function PerfilUsuarioAdmin() {
                                             </Text>
                                             {editable ? (
                                                 <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                                                    <Pressable onPress={() => empaquetar(`/admin/lineas/${l.id}/pagadas`, { valor: (l.pagadas || 0) >= (l.cantidad || 1) ? 0 : (l.cantidad || 1) })} accessibilityRole="checkbox" accessibilityLabel="Pagado" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 6 }}>
+                                                        <Ionicons name={(l.pagadas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.pagadas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
+                                                        <Text style={{ color: '#475569', fontSize: 12 }}>Pagado</Text>
+                                                    </Pressable>
+                                                    {l.personalizacion && l.personalizacion !== 'Sin texto' ? (
+                                                        <Pressable onPress={() => empaquetar(`/admin/lineas/${l.id}/hechas`, { hechas: (l.hechas || 0) >= (l.cantidad || 1) ? 0 : (l.cantidad || 1) })} accessibilityRole="checkbox" accessibilityLabel="Hecha" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 6 }}>
+                                                            <Ionicons name={(l.hechas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.hechas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
+                                                            <Text style={{ color: '#475569', fontSize: 12 }}>Hecha</Text>
+                                                        </Pressable>
+                                                    ) : null}
                                                     <Pressable onPress={() => empaquetar(`/admin/lineas/${l.id}/empaquetadas`, { valor: (l.empaquetadas || 0) >= (l.cantidad || 1) ? 0 : (l.cantidad || 1) })} accessibilityRole="checkbox" accessibilityLabel="Empaquetado" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 6 }}>
                                                         <Ionicons name={(l.empaquetadas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.empaquetadas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
                                                         <Text style={{ color: '#475569', fontSize: 12 }}>Empaquetado</Text>
