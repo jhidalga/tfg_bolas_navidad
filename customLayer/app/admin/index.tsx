@@ -37,22 +37,18 @@ export default function ListaPedidosAdmin() {
         { label: 'Pendiente', value: 'Pendiente' },
         { label: 'Completado', value: 'Completado' },
         { label: 'Entregado', value: 'Entregado' },
-        { label: 'Cancelado', value: 'Cancelado' }
+        { label: 'Cancelado', value: 'Cancelado' },
+        { label: 'Pagado', value: 'pagados' },
+        { label: 'Pago parcial', value: 'pago_parcial' },
+        { label: 'Sin pagar', value: 'sin_pagar' },
+        { label: 'Empaquetado', value: 'empaquetados' },
+        { label: 'Empaquetado parcial', value: 'empaq_parcial' },
+        { label: 'Sin empaquetar', value: 'sin_empaquetar' },
     ]);
-
-    const [openPago, setOpenPago] = useState(false);
-    const [filtroPago, setFiltroPago] = useFiltroGuardado<string[]>('pedidos.pago', []);
-    const [itemsPago, setItemsPago] = useState([
-        { label: 'Pagados', value: 'pagados' },
-        { label: 'Sin pagar', value: 'sin_pagar' }
-    ]);
-
-    const [openEmpaq, setOpenEmpaq] = useState(false);
-    const [filtroEmpaq, setFiltroEmpaq] = useFiltroGuardado<string[]>('pedidos.empaq', []);
-    const [itemsEmpaq, setItemsEmpaq] = useState([
-        { label: 'Pendientes de empaquetar', value: 'sin_empaquetar' },
-        { label: 'Empaquetados', value: 'empaquetados' }
-    ]);
+    // Los filtros de pago y empaquetado van dentro del mismo desplegable de Estado.
+    const filtroPago = filtroEstado.filter(v => ['pagados', 'pago_parcial', 'sin_pagar'].includes(v));
+    const filtroEmpaq = filtroEstado.filter(v => ['empaquetados', 'empaq_parcial', 'sin_empaquetar'].includes(v));
+    const filtroSoloEstado = filtroEstado.filter(v => !filtroPago.includes(v) && !filtroEmpaq.includes(v));
 
     const [openCurso, setOpenCurso] = useState(false);
     const [filtroCurso, setFiltroCurso] = useFiltroGuardado<string[]>('pedidos.curso', []);
@@ -79,7 +75,7 @@ export default function ListaPedidosAdmin() {
     useEffect(() => {
         if (primeraVez.current) return;
         setPaginaActual(1);
-    }, [filtroEstado, filtroCurso, filtroPago, filtroEmpaq]);
+    }, [filtroEstado, filtroCurso]);
 
     /**
      * Obtiene la lista completa de pedidos desde la API para el panel de administración.
@@ -238,17 +234,29 @@ export default function ListaPedidosAdmin() {
         return resultado;
     }, [pedidos]);
 
+    // Pago y empaquetado de un pedido: todo, nada o a medias (unas bolas si y otras no).
+    const estadoPago = (pedido: any) => {
+        if (pedido.pagado) return 'pagados';
+        const ds = pedido.detalles_pedido || [];
+        return ds.some((d: any) => (d.pagadas || 0) > 0) ? 'pago_parcial' : 'sin_pagar';
+    };
+    const estadoEmpaq = (pedido: any) => {
+        const ds = pedido.detalles_pedido || [];
+        if (sinEmpaquetar(pedido) === 0) return 'empaquetados';
+        return ds.some((d: any) => (d.empaquetadas || 0) > 0) ? 'empaq_parcial' : 'sin_empaquetar';
+    };
+
     const pedidosFiltrados = useMemo(() => {
         return pedidos.filter(pedido => {
-            const coincideEstado = filtroEstado.length === 0 || filtroEstado.includes(pedido.estado);
+            const coincideEstado = filtroSoloEstado.length === 0 || filtroSoloEstado.includes(pedido.estado);
             const cursoUsuario = pedido.usuarios?.curso || "Desconocido";
             const coincideCurso = filtroCurso.length === 0 || filtroCurso.includes(cursoUsuario);
-            const coincidePago = filtroPago.length === 0 || filtroPago.includes(pedido.pagado ? 'pagados' : 'sin_pagar');
-            const empaquetado = pedido.estado !== 'Cancelado' && sinEmpaquetar(pedido) === 0;
-            const coincideEmpaq = filtroEmpaq.length === 0 || (pedido.estado !== 'Cancelado' && filtroEmpaq.includes(empaquetado ? 'empaquetados' : 'sin_empaquetar'));
+            const cancelado = pedido.estado === 'Cancelado';
+            const coincidePago = filtroPago.length === 0 || (!cancelado && filtroPago.includes(estadoPago(pedido)));
+            const coincideEmpaq = filtroEmpaq.length === 0 || (!cancelado && filtroEmpaq.includes(estadoEmpaq(pedido)));
             return coincideEstado && coincideCurso && coincidePago && coincideEmpaq;
         });
-    }, [pedidos, filtroEstado, filtroCurso, filtroPago, filtroEmpaq]);
+    }, [pedidos, filtroEstado, filtroCurso]);
 
     const totalPaginas = Math.ceil(pedidosFiltrados.length / itemsPorPagina);
     const pedidosPaginados = pedidosFiltrados.slice(
@@ -395,13 +403,14 @@ export default function ListaPedidosAdmin() {
                         setItems={setItemsEstado}
                         multiple={true}
                         mode="BADGE"
-                        placeholder="Filtrar por Estado"
+                        placeholder="Estado, pago y empaquetado"
                         listMode="SCROLLVIEW"
-                        onOpen={() => { setOpenCurso(false); setOpenPago(false); setOpenEmpaq(false); }}
+                        onOpen={() => { setOpenCurso(false); }}
                         style={styles.dropdown}
                         textStyle={styles.textoDropdown}
                         badgeStyle={styles.badgeDropdown}
                         badgeTextStyle={styles.textoBadgeDropdown}
+                        dropDownContainerStyle={styles.dropdownContainer}
                     />
                 </View>
                 <View style={[styles.filtroWrapper, { zIndex: openCurso ? 3000 : 1000 }]}>
@@ -416,47 +425,7 @@ export default function ListaPedidosAdmin() {
                         mode="BADGE"
                         placeholder="Filtrar por Curso"
                         listMode="SCROLLVIEW"
-                        onOpen={() => { setOpenEstado(false); setOpenPago(false); setOpenEmpaq(false); }}
-                        style={styles.dropdown}
-                        textStyle={styles.textoDropdown}
-                        badgeStyle={styles.badgeDropdown}
-                        badgeTextStyle={styles.textoBadgeDropdown}
-                        dropDownContainerStyle={styles.dropdownContainer}
-                    />
-                </View>
-                <View style={[styles.filtroWrapper, { zIndex: openPago ? 3000 : 500 }]}>
-                    <DropDownPicker
-                        open={openPago}
-                        value={filtroPago}
-                        items={itemsPago}
-                        setOpen={setOpenPago}
-                        setValue={setFiltroPago}
-                        setItems={setItemsPago}
-                        multiple={true}
-                        mode="BADGE"
-                        placeholder="Filtrar por Pago"
-                        listMode="SCROLLVIEW"
-                        onOpen={() => { setOpenEstado(false); setOpenCurso(false); setOpenEmpaq(false); }}
-                        style={styles.dropdown}
-                        textStyle={styles.textoDropdown}
-                        badgeStyle={styles.badgeDropdown}
-                        badgeTextStyle={styles.textoBadgeDropdown}
-                        dropDownContainerStyle={styles.dropdownContainer}
-                    />
-                </View>
-                <View style={[styles.filtroWrapper, { zIndex: openEmpaq ? 3000 : 300 }]}>
-                    <DropDownPicker
-                        open={openEmpaq}
-                        value={filtroEmpaq}
-                        items={itemsEmpaq}
-                        setOpen={setOpenEmpaq}
-                        setValue={setFiltroEmpaq}
-                        setItems={setItemsEmpaq}
-                        multiple={true}
-                        mode="BADGE"
-                        placeholder="Filtrar por Empaquetado"
-                        listMode="SCROLLVIEW"
-                        onOpen={() => { setOpenEstado(false); setOpenCurso(false); setOpenPago(false); }}
+                        onOpen={() => { setOpenEstado(false); }}
                         style={styles.dropdown}
                         textStyle={styles.textoDropdown}
                         badgeStyle={styles.badgeDropdown}
