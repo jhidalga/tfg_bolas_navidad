@@ -6,6 +6,7 @@ import { traducirError } from '../../lib/errores';
 import { useEsMovilWeb } from '../../lib/responsive';
 import { euros } from '../../lib/formato';
 import Toast from 'react-native-toast-message';
+import { porCampana, useCampana } from '../../lib/campana';
 
 const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
 
@@ -37,8 +38,11 @@ const colorEstado = (est: string) =>
  * Hoja de gastos: lo mismo que el Excel, una fila por figura con coste, beneficio, estado y pagado.
  * Abajo salen los totales. Se refresca sola cada 30 segundos.
  */
-export default function HojaGastos() {
+export default porCampana(HojaGastos);
+
+function HojaGastos() {
     const movil = useEsMovilWeb();
+    const { conCampana } = useCampana();
     const [cargando, setCargando] = useState(true);
     const [filas, setFilas] = useState<Fila[]>([]);
     const [totales, setTotales] = useState<Totales | null>(null);
@@ -61,7 +65,7 @@ export default function HojaGastos() {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return;
         try {
-            const res = await fetch(`${API_URL}/admin/hoja`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+            const res = await fetch(conCampana(`${API_URL}/admin/hoja`), { headers: { Authorization: `Bearer ${session.access_token}` } });
             const datos = await res.json().catch(() => ({}));
             if (res.ok) { setFilas(datos.filas || []); setTotales(datos.totales || null); }
             else Toast.show({ type: 'error', text1: traducirError(datos.detail, 'No se pudo cargar la hoja de gastos') });
@@ -70,7 +74,7 @@ export default function HojaGastos() {
         } finally {
             setCargando(false);
         }
-    }, []);
+    }, [conCampana]);
 
     useEffect(() => {
         cargar();

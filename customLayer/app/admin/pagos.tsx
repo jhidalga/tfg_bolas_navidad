@@ -8,6 +8,7 @@ import { euros } from '../../lib/formato';
 import Toast from 'react-native-toast-message';
 import Desplegable from '../../componentes/desplegable';
 import { useFiltroGuardado } from '../../lib/filtroGuardado';
+import { porCampana, useCampana } from '../../lib/campana';
 
 const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
 
@@ -21,8 +22,11 @@ const colorEstado = (e: string) => e === 'Pagado' ? { fondo: '#dcfce7', texto: '
  * Quien ha pedido, cuantas bolas, con que nombres y cuanto dinero.
  * Se puede ver solo los que no han pagado (o los que si) y filtrar por curso.
  */
-export default function PagosAdmin() {
+export default porCampana(PagosAdmin);
+
+function PagosAdmin() {
     const movil = useEsMovilWeb();
+    const { conCampana } = useCampana();
     const [cargando, setCargando] = useState(true);
     const [gente, setGente] = useState<Persona[]>([]);
     const [filtro, setFiltro] = useFiltroGuardado<Filtro>('pagos.filtro', 'no_pagados');
@@ -34,7 +38,7 @@ export default function PagosAdmin() {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return;
         try {
-            const res = await fetch(`${API_URL}/admin/pagos`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+            const res = await fetch(conCampana(`${API_URL}/admin/pagos`), { headers: { Authorization: `Bearer ${session.access_token}` } });
             if (res.ok) setGente(await res.json());
             else {
                 const d = await res.json().catch(() => ({}));
@@ -67,7 +71,7 @@ export default function PagosAdmin() {
             Toast.show({ type: 'error', text1: 'Error de conexión' });
         }
     };
-    const pagarPersona = (p: Persona) => p.user_id && cambiar(`/admin/resumen/${p.user_id}/pagado`, { pagado: p.estado !== 'Pagado' });
+    const pagarPersona = (p: Persona) => p.user_id && cambiar(conCampana(`/admin/resumen/${p.user_id}/pagado`), { pagado: p.estado !== 'Pagado' });
     const pagarBola = (b: Bola) => b.id && cambiar(`/admin/lineas/${b.id}/pagadas`, { valor: b.pagada ? 0 : b.cantidad });
 
     const cursos = useMemo(() => ['Todos', ...Array.from(new Set(gente.map(p => p.curso).filter(Boolean))).sort()], [gente]);

@@ -9,6 +9,7 @@ import { styles as estilosEscritorio } from '../../../styles/adminNuevoProducto/
 import { styles as estilosMovil } from '../../../styles/adminNuevoProducto/adminNuevoProducto.styles.movil';
 import { useEstilos } from '../../../lib/responsive';
 import Toast from 'react-native-toast-message';
+import { useCampana } from '../../../lib/campana';
 
 /**
  * Pantalla de administración para la creación de un nuevo producto.
@@ -21,6 +22,7 @@ export default function NuevoProductoAdmin() {
     const styles = useEstilos(estilosEscritorio, estilosMovil);
     const router = useRouter();
     const [subiendo, setSubiendo] = useState(false);
+    const { vista, recargar } = useCampana();
     
     const [form, setForm] = useState({
         nombre: '', 
@@ -30,6 +32,7 @@ export default function NuevoProductoAdmin() {
         personalizable: false, 
         en_oferta: true,
         precio_anterior: '',
+        coste: '',
         imagen: ""
     });
     const [coloresTexto, setColoresTexto] = useState("");
@@ -100,7 +103,9 @@ export default function NuevoProductoAdmin() {
             personalizable: form.personalizable,
             en_oferta: form.en_oferta,
             precio_anterior: parseFloat(form.precio_anterior) || 0,
-            colores: arrayColores
+            colores: arrayColores,
+            coste: form.coste.trim() ? parseFloat(form.coste) || 0 : null,
+            campana_id: vista?.id ?? null
         };
         
         try {
@@ -119,7 +124,10 @@ export default function NuevoProductoAdmin() {
                     body: JSON.stringify({ nombre: 'Base', imagen: form.imagen })
                 });
                 
+                recargar();
                 mostrarAlerta("Éxito", "Producto creado correctamente.", true);
+            } else {
+                mostrarAlerta("Error", "No se pudo crear el producto. Revisa el precio y el coste.");
             }
         } catch (error) {
             mostrarAlerta("Error", "Error al conectar con el servidor.");
@@ -152,7 +160,19 @@ export default function NuevoProductoAdmin() {
                                 placeholder="Ej: 15.50"
                             />
                         </View>
+                        <View style={[styles.inputGroup, styles.grupoPrecio]}>
+                            <Text style={styles.label}>Coste (€)</Text>
+                            <TextInput
+                                style={styles.input}
+                                keyboardType="numeric"
+                                value={form.coste}
+                                onChangeText={t => setForm({ ...form, coste: t.replace(',', '.').replace(/[^0-9.]/g, '') })}
+                                placeholder="Ej: 0.18"
+                                accessibilityLabel="Coste"
+                            />
+                        </View>
                     </View>
+                    <Text style={{ color: '#64748b', fontSize: 12, marginTop: -8, marginBottom: 16 }}>El coste es lo que cuesta hacerlo. Solo lo ves tú y sale en la hoja de gastos.</Text>
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Descripción (Opcional)</Text>

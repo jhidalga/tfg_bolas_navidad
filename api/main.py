@@ -85,6 +85,7 @@ from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from supabase import ClientOptions, create_client, Client
+from postgrest.exceptions import APIError
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 import jwt
@@ -154,7 +155,6 @@ class CheckoutPedido(BaseModel):
     nota: str = Field("", max_length=200)
 
 TEMAS_WEB = ("normal", "navidad", "sanvalentin")
-CAMPOS_OFERTA = ("en_oferta", "precio_anterior")
 
 class AvisoNuevo(BaseModel):
     titulo: str = Field(..., min_length=1, max_length=80)
@@ -206,6 +206,8 @@ class ProductoAdminCrear(BaseModel):
     colores: List[str] = []
     en_oferta: bool = True
     precio_anterior: float = 0.0
+    coste: Optional[float] = Field(None, ge=0, le=1000)   # lo que cuesta hacerlo, solo lo ve el admin
+    campana_id: Optional[int] = None                      # vacio: la campaña de la tienda
 
 class ProductoAdminUpdate(BaseModel):
     nombre: Optional[str] = None
@@ -218,6 +220,14 @@ class ProductoAdminUpdate(BaseModel):
     colores: Optional[List[str]] = None
     en_oferta: Optional[bool] = None
     precio_anterior: Optional[float] = None
+    coste: Optional[float] = Field(None, ge=0, le=1000)
+
+class CampanaDatos(BaseModel):
+    nombre: str = Field(..., max_length=40)
+    tema: str
+
+class CopiarProductos(BaseModel):
+    productos: List[str] = Field(..., min_length=1, max_length=100)
 
 class ModeloAdminData(BaseModel):
     nombre: str
@@ -500,7 +510,7 @@ if MODO_PRUEBA:
             return {"id": f"m{i}-{img}", "nombre": nombre, "imagen": f"{base}api/prueba/img/{img}.png"}
         def prod(pid, nombre, desc, modelos, colores):
             return {"id": pid, "nombre": nombre, "descripcion": desc, "precio": 1.0, "precio_personalizacion": 0.0,
-                    "deshabilitado": False, "oculto": False, "personalizable": True, "colores": colores,
+                    "deshabilitado": False, "oculto": False, "personalizable": True, "colores": colores, "coste": 0.18,
                     "modelos": [mod(i, n) for i, n in enumerate(modelos)]}
         return [
             prod("p1", "Bolas de Navidad (Color marr\u00f3n)", "Bola de navidad con distintos modelos y nombre personalizado",
@@ -520,6 +530,73 @@ if MODO_PRUEBA:
         return FileResponse(ruta, media_type="image/png")
 
     _ESTADO = {"productos": None, "estados": {}, "n": 0}
+    _CAMPANAS = [{"id": 1, "nombre": "Navidad 2026", "tema": "navidad", "activa": True, "abierta_en": "2026-11-15T09:00:00"}]
+
+    def _activa_prueba():
+        return next(c for c in _CAMPANAS if c["activa"])
+
+    def _de_campana(lista: list, campana: Optional[int]) -> list:
+        campana = campana or _activa_prueba()["id"]
+        return [x for x in lista if x.get("campana_id", 1) == campana]
+
+    def _buscar_campana(campana_id: int):
+        c = next((c for c in _CAMPANAS if c["id"] == campana_id), None)
+        if not c:
+            raise HTTPException(status_code=404, detail="Esa campaña no existe")
+        return c
+
+    def _nombre_campana(x: dict) -> dict:
+        c = _buscar_campana(x.get("campana_id", 1))
+        return {"nombre": c["nombre"], "activa": c["activa"]}
+
+    @app.get("/api/admin/campanas")
+    def campanas_prueba(request: Request):
+        base = str(request.base_url); salida = []
+        for c in _CAMPANAS:
+            prods = _de_campana(_lista(base), c["id"]); peds = [p for p in _de_campana(_pedidos(base), c["id"]) if p["estado"] != "Cancelado"]
+            salida.append({**c, "productos": len(prods), "productos_visibles": sum(not p["oculto"] for p in prods), "sin_coste": sum(p.get("coste") is None for p in prods),
+                           "pedidos": len(peds), "figuras": sum(d["cantidad"] for p in peds for d in p["detalles_pedido"]),
+                           "cobrado": sum(p["total"] for p in peds if p.get("pagado")), "por_cobrar": sum(p["total"] for p in peds if not p.get("pagado"))})
+        return sorted(salida, key=lambda c: (not c["activa"], c["abierta_en"] is not None, -c["id"]))
+
+    @app.post("/api/admin/campanas")
+    def crear_campana_prueba(datos: CampanaDatos):
+        if datos.nombre.strip().lower() in [c["nombre"].lower() for c in _CAMPANAS]:
+            raise HTTPException(status_code=409, detail="Ya hay una campaña con ese nombre.")
+        c = {"id": max(c["id"] for c in _CAMPANAS) + 1, "nombre": datos.nombre.strip(), "tema": datos.tema, "activa": False, "abierta_en": None}
+        _CAMPANAS.append(c)
+        return c
+
+    @app.patch("/api/admin/campanas/{campana_id}")
+    def editar_campana_prueba(campana_id: int, datos: CampanaDatos):
+        c = _buscar_campana(campana_id)
+        c.update(nombre=datos.nombre.strip(), tema=datos.tema)
+        return c
+
+    @app.post("/api/admin/campanas/{campana_id}/abrir")
+    def abrir_campana_prueba(campana_id: int):
+        nueva = _buscar_campana(campana_id)
+        for c in _CAMPANAS:
+            c["activa"] = c is nueva
+        nueva["abierta_en"] = nueva["abierta_en"] or datetime.now(timezone.utc).isoformat()
+        _ESTADO["tema"] = nueva["tema"]
+        _ESTADO["carrito"] = []
+        return {"mensaje": "Campaña abierta", "excel": "sin_excel"}
+
+    @app.post("/api/admin/campanas/{campana_id}/copiar")
+    def copiar_productos_prueba(campana_id: int, datos: CopiarProductos, request: Request):
+        lista = _lista(str(request.base_url))
+        for p in [p for p in lista if p["id"] in datos.productos]:
+            _ESTADO["n"] += 1
+            lista.append({**p, "id": f"n{_ESTADO['n']}", "campana_id": campana_id, "modelos": [dict(m) for m in p["modelos"]]})
+        return {"copiados": len(datos.productos)}
+
+    @app.delete("/api/admin/campanas/{campana_id}")
+    def borrar_campana_prueba(campana_id: int, request: Request):
+        c = _buscar_campana(campana_id); lista = _lista(str(request.base_url))
+        lista[:] = [p for p in lista if p.get("campana_id", 1) != campana_id]
+        _CAMPANAS.remove(c)
+        return {"mensaje": "Campaña borrada"}
 
     def _lista(base: str):
         if _ESTADO["productos"] is None:
@@ -534,8 +611,17 @@ if MODO_PRUEBA:
 
     @app.get("/api/productos")
     def productos_prueba(request: Request, incluir_ocultos: Optional[bool] = False):
-        lista = _lista(str(request.base_url))
+        lista = _de_campana(_lista(str(request.base_url)), None)
         return lista if incluir_ocultos else [p for p in lista if not p.get("oculto")]
+
+    @app.get("/api/admin/productos")
+    def productos_admin_prueba(request: Request, campana: Optional[int] = None):
+        return _de_campana(_lista(str(request.base_url)), campana)
+
+    @app.get("/api/admin/productos/{producto_id}")
+    def producto_admin_prueba(producto_id: str, request: Request):
+        p = _buscar(str(request.base_url), producto_id)
+        return {**p, "campanas": _nombre_campana(p)}
 
     @app.get("/api/productos/{producto_id}")
     def producto_prueba(producto_id: str, request: Request, incluir_ocultos: Optional[bool] = False):
@@ -545,6 +631,7 @@ if MODO_PRUEBA:
     def crear_producto_prueba(datos: ProductoAdminCrear, request: Request):
         _ESTADO["n"] += 1
         nuevo = datos.dict(); nuevo["id"] = f"n{_ESTADO['n']}"; nuevo["modelos"] = []
+        nuevo["campana_id"] = datos.campana_id or _activa_prueba()["id"]
         _lista(str(request.base_url)).append(nuevo)
         return nuevo
 
@@ -672,14 +759,14 @@ if MODO_PRUEBA:
         return _ESTADO["pedidos"]
 
     @app.get("/api/admin/pedidos")
-    def pedidos_prueba(request: Request):
-        return _pedidos(str(request.base_url))
+    def pedidos_prueba(request: Request, campana: Optional[int] = None):
+        return _de_campana(_pedidos(str(request.base_url)), campana)
 
     @app.get("/api/admin/pedidos/{pedido_id}")
     def pedido_prueba(pedido_id: str, request: Request):
         for p in _pedidos(str(request.base_url)):
             if p["id"] == pedido_id:
-                return {"pedido": {k: v for k, v in p.items() if k != "detalles_pedido"}, "productos": p["detalles_pedido"]}
+                return {"pedido": {**{k: v for k, v in p.items() if k != "detalles_pedido"}, "campana_id": p.get("campana_id", 1), "campanas": _nombre_campana(p)}, "productos": p["detalles_pedido"], "numero": 1}
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
     @app.get("/api/admin/pedidos/{pedido_id}/3mf")
@@ -742,7 +829,7 @@ if MODO_PRUEBA:
 
     @app.get("/api/pedidos/usuario")
     def mis_pedidos_prueba(request: Request):
-        return [dict(p, detalles_pedido=[{"id": d["id"]} for d in p["detalles_pedido"]]) for p in _pedidos(str(request.base_url))]
+        return [dict(p, numero=1, campanas=_nombre_campana(p), detalles_pedido=[{"id": d["id"]} for d in p["detalles_pedido"]]) for p in _pedidos(str(request.base_url))]
 
     # ---- carrito y checkout de prueba: lo que compras aparece luego en el admin
     @app.get("/api/carrito")
@@ -785,7 +872,7 @@ if MODO_PRUEBA:
                                 {"nombre": p["nombre"], "modelos": p["modelos"]})
             d["id"] = f"d{_ESTADO['n']}-{len(detalles) + 1}"
             detalles.append(d)
-        pedido = {"id": f"{_ESTADO['n']:08d}-nuevo", "total": checkout.total, "estado": "Pendiente",
+        pedido = {"id": f"{_ESTADO['n']:08d}-nuevo", "campana_id": _activa_prueba()["id"], "total": checkout.total, "estado": "Pendiente",
                   "nota": checkout.nota.strip() or None,
                   "created_at": "2026-11-17T14:30:00", "usuarios": {"nombre": "Admin de prueba", "curso": "2DAM"},
                   "detalles_pedido": detalles}
@@ -861,23 +948,23 @@ if MODO_PRUEBA:
         return {"mensaje": "Bolas marcadas como hechas", "pedidos_completados": hechos}
 
     @app.get("/api/admin/impresion")
-    def cola_prueba(request: Request, estado: str = "Pendiente", pago: str = "todos"):
-        return _cola_impresion(_filtrar_pago([p for p in _pedidos(str(request.base_url)) if p["estado"] == estado], pago), estado == "Pendiente")
+    def cola_prueba(request: Request, estado: str = "Pendiente", pago: str = "todos", campana: Optional[int] = None):
+        return _cola_impresion(_filtrar_pago([p for p in _de_campana(_pedidos(str(request.base_url)), campana) if p["estado"] == estado], pago), estado == "Pendiente")
 
     @app.get("/api/admin/impresion/3mf")
-    def cola_3mf_prueba(request: Request, color: Optional[str] = None, cliente: Optional[str] = None, pack: Optional[int] = None, orden: str = "antiguos", formato: str = "3mf", estado: str = "Pendiente", pago: str = "todos"):
+    def cola_3mf_prueba(request: Request, color: Optional[str] = None, cliente: Optional[str] = None, pack: Optional[int] = None, orden: str = "antiguos", formato: str = "3mf", estado: str = "Pendiente", pago: str = "todos", campana: Optional[int] = None):
         if color is None and cliente is None:
             raise HTTPException(status_code=400, detail="Indica color o cliente")
-        return _respuesta_cola(_cola_impresion(_filtrar_pago([p for p in _pedidos(str(request.base_url)) if p["estado"] == estado], pago), estado == "Pendiente"), color, cliente, pack, orden, formato)
+        return _respuesta_cola(_cola_impresion(_filtrar_pago([p for p in _de_campana(_pedidos(str(request.base_url)), campana) if p["estado"] == estado], pago), estado == "Pendiente"), color, cliente, pack, orden, formato)
 
     @app.get("/api/admin/pagos")
-    def lista_pagos_prueba(request: Request):
-        return _lista_pagos(_pedidos(str(request.base_url)))
+    def lista_pagos_prueba(request: Request, campana: Optional[int] = None):
+        return _lista_pagos(_de_campana(_pedidos(str(request.base_url)), campana))
 
     @app.get("/api/admin/resumen")
-    def resumen_prueba(request: Request):
+    def resumen_prueba(request: Request, campana: Optional[int] = None):
         por_persona = {}
-        for p in _pedidos(str(request.base_url)):
+        for p in _de_campana(_pedidos(str(request.base_url)), campana):
             u = p["usuarios"]
             por_persona.setdefault(u["nombre"], {"id": u["nombre"], "nombre": u["nombre"], "curso": u["curso"], "profesor": not any(ch.isdigit() for ch in u["curso"]),
                 "email": u["nombre"].lower().replace(" ", ".") + "@g.educaand.es", "pedidos": []})["pedidos"].append(p)
@@ -921,7 +1008,7 @@ if MODO_PRUEBA:
         mios = [p for p in _pedidos(str(request.base_url)) if (p.get("usuarios") or {}).get("email", "").split("@")[0] == u["email"].split("@")[0] or (u["id"] == "u2" and p["id"] == "11111111-aaaa")]
         salida = []
         for n, p in enumerate(sorted(mios, key=lambda x: x["created_at"]), start=1):
-            salida.append({"id": p["id"], "codigo": _codigo_pedido(u, n), "estado": p["estado"], "pagado": bool(p.get("pagado")), "total": p["total"],
+            salida.append({"id": p["id"], "codigo": _codigo_pedido(u, n), "campana_id": p.get("campana_id", 1), "campana": _nombre_campana(p), "estado": p["estado"], "pagado": bool(p.get("pagado")), "total": p["total"],
                            "nota": p.get("nota"), "creado": p["created_at"], "lineas": p["detalles_pedido"]})
         return {"usuario": u, "pedidos": salida}
 
@@ -1141,8 +1228,9 @@ def health():
 
 @app.get("/api/productos")
 def obtener_productos(incluir_ocultos: Optional[bool] = False):
+    """Productos de la tienda: los de la campaña que está abierta. Los del panel salen de /api/admin/productos."""
     try:
-        query = supabase.table("productos").select("*, modelos(*)")
+        query = supabase.table("productos").select("*, modelos(*)").eq("campana_id", _campana_activa(supabase))
         if not incluir_ocultos:
             query = query.neq("oculto", True)
             
@@ -1155,8 +1243,10 @@ def obtener_productos(incluir_ocultos: Optional[bool] = False):
 @app.get("/api/productos/{producto_id}")
 def obtener_producto(producto_id: str):
     cliente = create_client(SUPABASE_URL, SUPABASE_KEY)
-    res = cliente.table("productos").select("*, modelos(*)").eq("id", producto_id).single().execute()
-    return res.data
+    res = cliente.table("productos").select("*, modelos(*)").eq("id", producto_id).eq("campana_id", _campana_activa(cliente)).execute().data
+    if not res:
+        raise HTTPException(status_code=404, detail="Este producto ya no está a la venta.")
+    return res[0]
 
 @app.get("/api/usuarios/perfil")
 def obtener_perfil(authorization: Optional[str] = Header(None)):
@@ -1232,7 +1322,7 @@ def agregar_al_carrito(item: ItemCarrito, authorization: Optional[str] = Header(
         payload = jwt.decode(token, options={"verify_signature": False})
         user_id = payload.get("sub")
         cliente_seguro = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
-        prod = cliente_seguro.table("productos").select("personalizable, oculto, deshabilitado").eq("id", item.producto_id).execute().data
+        prod = cliente_seguro.table("productos").select("personalizable, oculto, deshabilitado").eq("id", item.producto_id).eq("campana_id", _campana_activa(cliente_seguro)).execute().data
         if not prod or prod[0].get("oculto") or prod[0].get("deshabilitado"):
             raise HTTPException(status_code=400, detail="Este producto no está disponible ahora mismo")
         error_nombre = _error_nombre_bola(item.personalizacion, bool(prod and prod[0].get("personalizable")))
@@ -1273,15 +1363,17 @@ def realizar_pedido(checkout: CheckoutPedido, authorization: Optional[str] = Hea
         user_id = payload.get("sub")
         cliente_seguro = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
         
-        carrito_res = cliente_seguro.table("carrito").select("*, productos(precio, precio_personalizacion, oculto, deshabilitado)").eq("user_id", user_id).execute()
+        carrito_res = cliente_seguro.table("carrito").select("*, productos(precio, precio_personalizacion, oculto, deshabilitado, campana_id)").eq("user_id", user_id).execute()
         items_carrito = carrito_res.data
         if not items_carrito:
             raise HTTPException(status_code=400, detail="El carrito está vacío")
+        campana = _campana_activa(cliente_seguro)
         for i in items_carrito:
             cant = i.get("cantidad", 1)
             if not isinstance(cant, int) or cant < 1 or cant > 50:
                 raise HTTPException(status_code=400, detail="La cantidad de una bola no es válida. Quítala del carrito y vuelve a añadirla.")
-            if (i.get("productos") or {}).get("oculto") or (i.get("productos") or {}).get("deshabilitado"):
+            prod = i.get("productos") or {}
+            if prod.get("oculto") or prod.get("deshabilitado") or prod.get("campana_id") != campana:
                 raise HTTPException(status_code=400, detail="Un producto del carrito ya no está disponible. Quítalo para poder pedir.")
             
         # El total lo calcula el servidor con los precios de la base de datos, no el que manda la web
@@ -1311,7 +1403,7 @@ def realizar_pedido(checkout: CheckoutPedido, authorization: Optional[str] = Hea
             ped = pedido_res.data[0]
             u = cliente_seguro.table("usuarios").select("nombre").eq("id", user_id).execute().data
             fecha = datetime.fromisoformat(str(ped.get("created_at")).replace("Z", "+00:00")) if ped.get("created_at") else datetime.now(timezone.utc)
-            _enviar_a_hoja((u[0]["nombre"] if u else ""), fecha, detalles, str(pedido_id), _etiqueta_pedido(cliente_seguro, ped), "Pendiente")
+            _enviar_a_hoja(cliente_seguro, ped, (u[0]["nombre"] if u else ""), fecha, detalles, "Pendiente")
         except Exception:
             logging.exception("No se pudo avisar a la hoja")
         try:
@@ -1321,6 +1413,8 @@ def realizar_pedido(checkout: CheckoutPedido, authorization: Optional[str] = Hea
         except Exception:
             logging.exception("No se pudo preparar el resumen del pedido")
         return {"mensaje": "Pedido procesado correctamente", "pedido_id": pedido_id}
+    except HTTPException:
+        raise
     except Exception as e:
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Error al procesar el pedido")
@@ -1330,6 +1424,8 @@ def realizar_pedido(checkout: CheckoutPedido, authorization: Optional[str] = Hea
 # Cada pedido nuevo manda sus figuras a un Google Apps Script que las anade a la hoja.
 # Si no estan puestas las variables SHEET_WEBHOOK_URL y SHEET_SECRET no hace nada.
 # Todos los pedidos estan en la hoja. El coste solo cuenta si estan Completado o Entregado (lo decide el script).
+# Cada campaña tiene su pestaña. La de Navidad 2026 es la de siempre.
+_PESTANA_NAVIDAD = "Hoja 1"
 _ESTADOS_PARA_HOJA = ("Completado", "Entregado")
 _FIGURAS_CORTAS = [("galleta", "Galleta"), ("oso", "Oso"), ("reno", "Reno"), ("estrella", "Estrella"),
                    ("arbol", "Árbol"), ("árbol", "Árbol"), ("saco", "Saco"), ("pudin", "Pudin"), ("calcet", "Calcetín")]
@@ -1349,14 +1445,42 @@ def _figura_corta(modelo: str) -> str:
     return (modelo or "Figura").strip() or "Figura"
 
 
-def _filas_para_hoja(cliente: str, fecha, detalles: list, pedido_ref: str = "", etiqueta: str = "", estado: str = "") -> dict:
+def _filas_para_hoja(cliente: str, fecha, detalles: list, pedido_ref: str = "", etiqueta: str = "", estado: str = "", pestana: str = _PESTANA_NAVIDAD, costes: Optional[dict] = None) -> dict:
     from zoneinfo import ZoneInfo
     f = fecha.astimezone(ZoneInfo("Europe/Madrid")) if getattr(fecha, "tzinfo", None) else fecha
     figuras = []
     for d in detalles:
         for _ in range(int(d.get("cantidad") or 1)):
-            figuras.append({"figura": _figura_corta(d.get("modelo")), "precio": float(d.get("precio_unitario") or 0)})
-    return {"cliente": cliente, "fecha": f.strftime("%d/%m/%Y %H:%M"), "figuras": figuras, "pedido_ref": pedido_ref, "etiqueta": etiqueta, "estado": estado}
+            figuras.append({"figura": _figura_corta(d.get("modelo")), "precio": float(d.get("precio_unitario") or 0), "coste": _coste_unitario(d, costes or {})})
+    return {"cliente": cliente, "fecha": f.strftime("%d/%m/%Y %H:%M"), "figuras": figuras, "pedido_ref": pedido_ref, "etiqueta": etiqueta, "estado": estado, "pestana": pestana}
+
+
+def _peticion_hoja(url: str, secreto: str, cuerpo: dict) -> str:
+    import json as _json
+    import urllib.request
+    # Lo que solo entiende el script nuevo lleva la clave con otro nombre. Asi el script antiguo lo rechaza
+    # sin tocar nada, en vez de mezclar los pedidos de otra campaña en la hoja de Navidad.
+    solo_nuevo = cuerpo.get("pestana", _PESTANA_NAVIDAD) != _PESTANA_NAVIDAD
+    datos = {**cuerpo, "clave" if solo_nuevo else "secret": secreto}
+    req = urllib.request.Request(url, data=_json.dumps(datos).encode("utf-8"),
+                                 headers={"Content-Type": "text/plain;charset=utf-8",
+                                          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                                          "Accept": "*/*"}, method="POST")
+    return urllib.request.urlopen(req, timeout=20).read().decode("utf-8", "ignore").strip()
+
+
+def _preparar_pestana(pestana: str) -> str:
+    """Crea la pestaña de una campaña en el Excel. Devuelve ok, falta_script, sin_respuesta o sin_excel."""
+    url, secreto = os.getenv("SHEET_WEBHOOK_URL"), os.getenv("SHEET_SECRET")
+    if not url or not secreto:
+        return "sin_excel"
+    if pestana == _PESTANA_NAVIDAD:
+        return "ok"
+    try:
+        return "ok" if _peticion_hoja(url, secreto, {"accion": "crear", "pestana": pestana}).startswith("pestana") else "falta_script"
+    except Exception:
+        logging.exception("El Excel no contesta")
+        return "sin_respuesta"
 
 
 def _llamar_hoja(cuerpo: dict, en_orden: Optional[list] = None) -> None:
@@ -1364,17 +1488,10 @@ def _llamar_hoja(cuerpo: dict, en_orden: Optional[list] = None) -> None:
     secreto = os.getenv("SHEET_SECRET")
     if not url or not secreto:
         return
-    import json as _json
-    import urllib.request
-    cuerpo["secret"] = secreto
 
     def _tarea():
         try:
-            req = urllib.request.Request(url, data=_json.dumps(cuerpo).encode("utf-8"),
-                                         headers={"Content-Type": "text/plain;charset=utf-8",
-                                                  "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-                                                  "Accept": "*/*"}, method="POST")
-            urllib.request.urlopen(req, timeout=20).read()
+            _peticion_hoja(url, secreto, cuerpo)
         except Exception:
             logging.exception("No se pudo avisar a la hoja")
 
@@ -1385,8 +1502,15 @@ def _llamar_hoja(cuerpo: dict, en_orden: Optional[list] = None) -> None:
     threading.Thread(target=_tarea, daemon=True).start()
 
 
-def _enviar_a_hoja(cliente: str, fecha, detalles: list, pedido_ref: str = "", etiqueta: str = "", estado: str = "") -> None:
-    _llamar_hoja(_filas_para_hoja(cliente, fecha, detalles, pedido_ref, etiqueta, estado))
+def _pestana_de(cliente, campana_id) -> str:
+    r = cliente.table("campanas").select("pestana").eq("id", campana_id).execute().data
+    return r[0]["pestana"] if r else _PESTANA_NAVIDAD
+
+
+def _enviar_a_hoja(cliente, ped: dict, nombre: str, fecha, detalles: list, estado: str) -> None:
+    """Pone o actualiza un pedido en la pestaña de su campaña."""
+    _llamar_hoja(_filas_para_hoja(nombre, fecha, detalles, str(ped["id"]), _etiqueta_pedido(cliente, ped), estado,
+                                  _pestana_de(cliente, ped.get("campana_id")), _costes(cliente)))
 
 
 def _estado_en_hoja(pedido_ref: str, estado: str) -> None:
@@ -1396,7 +1520,7 @@ def _estado_en_hoja(pedido_ref: str, estado: str) -> None:
 def _refrescar_hoja(cliente, pedido_id: str, estado: Optional[str] = None) -> None:
     """Deja la hoja al dia despues de modificar un pedido: borra sus filas y las vuelve a escribir, en ese orden."""
     try:
-        ped = cliente.table("pedidos").select("id, user_id, estado, created_at, pagado").eq("id", pedido_id).execute().data
+        ped = cliente.table("pedidos").select("id, user_id, estado, created_at, pagado, campana_id, curso").eq("id", pedido_id).execute().data
         if not ped:
             return
         ped = ped[0]
@@ -1405,11 +1529,12 @@ def _refrescar_hoja(cliente, pedido_id: str, estado: Optional[str] = None) -> No
             _estado_en_hoja(str(pedido_id), "Cancelado")
             return
         u = cliente.table("usuarios").select("nombre").eq("id", ped.get("user_id")).execute().data
-        dets = cliente.table("detalles_pedido").select("modelo, precio_unitario, cantidad").eq("pedido_id", pedido_id).execute().data or []
+        dets = cliente.table("detalles_pedido").select("producto_id, modelo, precio_unitario, cantidad").eq("pedido_id", pedido_id).execute().data or []
         fecha = datetime.fromisoformat(str(ped.get("created_at")).replace("Z", "+00:00")) if ped.get("created_at") else datetime.now(timezone.utc)
         tareas: list = []
         _llamar_hoja({"accion": "borrar", "pedido_ref": str(pedido_id)}, tareas)
-        _llamar_hoja(_filas_para_hoja((u[0]["nombre"] if u else ""), fecha, dets, str(pedido_id), _etiqueta_pedido(cliente, ped), estado), tareas)
+        _llamar_hoja(_filas_para_hoja((u[0]["nombre"] if u else ""), fecha, dets, str(pedido_id), _etiqueta_pedido(cliente, ped), estado,
+                                      _pestana_de(cliente, ped["campana_id"]), _costes(cliente)), tareas)
         if ped.get("pagado"):
             _llamar_hoja({"accion": "pagado", "pedido_refs": [str(pedido_id)], "pagado": True}, tareas)
         if tareas:
@@ -1420,17 +1545,17 @@ def _refrescar_hoja(cliente, pedido_id: str, estado: Optional[str] = None) -> No
 
 
 def _etiqueta_pedido(cliente_seguro, ped: dict) -> str:
-    """Mismo codigo que se ve en el panel: correo-curso-NN, donde NN es el numero de pedido de esa persona."""
+    """Mismo codigo que se ve en el panel: correo-curso-NN, donde NN es el numero de pedido de esa persona en esa campaña."""
     import re
     import unicodedata
     try:
         u = cliente_seguro.table("usuarios").select("email, curso").eq("id", ped.get("user_id")).execute().data
         correo = str((u[0].get("email") if u else "") or "").split("@")[0].strip().lower()
-        curso = unicodedata.normalize("NFD", str((u[0].get("curso") if u else "") or "")).encode("ascii", "ignore").decode().lower()
+        curso = unicodedata.normalize("NFD", str(ped.get("curso") or (u[0].get("curso") if u else "") or "")).encode("ascii", "ignore").decode().lower()
         curso = re.sub(r"[^a-z0-9]", "", curso)
         if not correo:
             return "#" + str(ped.get("id"))[:8].upper()
-        todos = cliente_seguro.table("pedidos").select("id, created_at").eq("user_id", ped.get("user_id")).order("created_at").execute().data
+        todos = cliente_seguro.table("pedidos").select("id, created_at").eq("user_id", ped.get("user_id")).eq("campana_id", ped["campana_id"]).order("created_at").execute().data
         numero = next((i + 1 for i, x in enumerate(todos) if x["id"] == ped.get("id")), None)
         return "-".join([x for x in [correo, curso, str(numero).zfill(2) if numero else ""] if x])
     except Exception:
@@ -1443,27 +1568,21 @@ def _quitar_de_hoja(pedido_ref: str) -> None:
 
 
 @app.post("/api/admin/hoja/sincronizar")
-def sincronizar_hoja(authorization: Optional[str] = Header(None)):
-    """Manda a la hoja los pedidos que ya existian (los mas antiguos primero). Los que ya estan solo se actualizan."""
-    token = authorization.replace("Bearer ", "") if authorization else ""
+def sincronizar_hoja(campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
+    """Manda a su pestaña los pedidos de una campaña (los mas antiguos primero). Los que ya estan solo se actualizan."""
     try:
-        cliente_seguro = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
-        pedidos = cliente_seguro.table("pedidos")\
-            .select("id, user_id, estado, pagado, created_at, usuarios!user_id(nombre, curso, email), detalles_pedido(modelo, precio_unitario, cantidad)")\
-            .order("created_at").execute().data or []
-        from datetime import datetime as _dt
-        contador: dict = {}
+        cliente = _exigir_admin(authorization)
+        campana = _campana_vista(cliente, campana)
+        pestana = _pestana_de(cliente, campana)
+        if _preparar_pestana(pestana) == "falta_script":
+            raise HTTPException(status_code=409, detail="El Excel tiene el script antiguo. Pega el nuevo y vuelve a probar.")
+        pedidos = _pedidos_de(cliente, campana, "id, user_id, estado, pagado, created_at, curso, detalles_pedido(producto_id, modelo, precio_unitario, cantidad)")
+        costes = _costes(cliente)
         tareas: list = []
         for ped in pedidos:
-            clave = ped.get("user_id") or ped.get("id")
-            contador[clave] = contador.get(clave, 0) + 1
-            u = ped.get("usuarios") or {}
-            correo = str(u.get("email") or "").split("@")[0].strip().lower()
-            import re as _re, unicodedata as _ud
-            curso = _re.sub(r"[^a-z0-9]", "", _ud.normalize("NFD", str(u.get("curso") or "")).encode("ascii", "ignore").decode().lower())
-            etiqueta = "-".join([x for x in [correo, curso, str(contador[clave]).zfill(2)] if x]) if correo else "#" + str(ped["id"])[:8].upper()
-            fecha = _dt.fromisoformat(str(ped.get("created_at")).replace("Z", "+00:00")) if ped.get("created_at") else datetime.now(timezone.utc)
-            _llamar_hoja(_filas_para_hoja(u.get("nombre") or "", fecha, ped.get("detalles_pedido") or [], str(ped["id"]), etiqueta, ped.get("estado") or ""), tareas)
+            u = ped["usuarios"]
+            fecha = datetime.fromisoformat(str(ped.get("created_at")).replace("Z", "+00:00")) if ped.get("created_at") else datetime.now(timezone.utc)
+            _llamar_hoja(_filas_para_hoja(u.get("nombre") or "", fecha, ped.get("detalles_pedido") or [], str(ped["id"]), ped["codigo"], ped.get("estado") or "", pestana, costes), tareas)
 
         # Despues de mandar los pedidos se copia tambien el Pagado de cada persona
         refs_pagados = [str(p["id"]) for p in pedidos if p.get("pagado")]
@@ -1477,15 +1596,17 @@ def sincronizar_hoja(authorization: Optional[str] = Header(None)):
         import threading
         threading.Thread(target=_todas, daemon=True).start()
         return {"mensaje": "Enviando a la hoja", "pedidos": len(pedidos)}
+    except HTTPException:
+        raise
     except Exception:
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
 
 
-def _pagado_en_hoja(cliente, usuario_id: str, pagado: bool) -> None:
-    """Marca o desmarca la casilla Pagado de todos los pedidos de esa persona en la hoja."""
+def _pagado_en_hoja(cliente, usuario_id: str, pagado: bool, campana: int) -> None:
+    """Marca o desmarca la casilla Pagado de los pedidos de esa persona en esa campaña."""
     try:
-        ids = [str(x["id"]) for x in (cliente.table("pedidos").select("id").eq("user_id", usuario_id).neq("estado", "Cancelado").execute().data or [])]
+        ids = [str(x["id"]) for x in (cliente.table("pedidos").select("id").eq("user_id", usuario_id).eq("campana_id", campana).neq("estado", "Cancelado").execute().data or [])]
         if ids:
             _llamar_hoja({"accion": "pagado", "pedido_refs": ids, "pagado": bool(pagado)})
     except Exception:
@@ -1523,15 +1644,13 @@ def pagado_desde_hoja(datos: PagadoDesdeHoja):
 
 
 @app.get("/api/admin/pedidos")
-def obtener_todos_los_pedidos(authorization: Optional[str] = Header(None)):
-    token = authorization.replace("Bearer ", "") if authorization else ""
+def obtener_todos_los_pedidos(campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
+    """Pedidos de una campaña, los nuevos primero. Sin campaña, los de la que está en la tienda."""
     try:
-        cliente_seguro = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
-        respuesta = cliente_seguro.table("pedidos")\
-            .select("*, usuarios!user_id(nombre, curso, email), detalles_pedido(*, productos(nombre))")\
-            .order('created_at', desc=True)\
-            .execute()
-        return respuesta.data
+        cliente = _exigir_admin(authorization)
+        return _pedidos_de(cliente, _campana_vista(cliente, campana), "*, detalles_pedido(*, productos(nombre))")[::-1]
+    except HTTPException:
+        raise
     except Exception as e:
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
@@ -1542,7 +1661,7 @@ def obtener_detalle_pedido_admin(pedido_id: str, request: Request, authorization
     try:
         cliente_seguro = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
         
-        pedido_res = cliente_seguro.table("pedidos").select("*").eq("id", pedido_id).execute()
+        pedido_res = cliente_seguro.table("pedidos").select("*, campanas(nombre, activa)").eq("id", pedido_id).execute()
         if not pedido_res.data:
             raise HTTPException(status_code=404, detail="Pedido no encontrado")
         if not getattr(request.state, "es_admin", False) and pedido_res.data[0].get("user_id") != getattr(request.state, "user_id", None):
@@ -1558,8 +1677,8 @@ def obtener_detalle_pedido_admin(pedido_id: str, request: Request, authorization
         try:
             dueno = pedido_res.data[0].get("user_id")
             u = cliente_seguro.table("usuarios").select("nombre, curso, email").eq("id", dueno).execute()
-            usuario = u.data[0] if u.data else None
-            todos = cliente_seguro.table("pedidos").select("id").eq("user_id", dueno).order("created_at").execute().data or []
+            usuario = _persona({"usuarios": u.data[0], "curso": pedido_res.data[0].get("curso")}) if u.data else None
+            todos = cliente_seguro.table("pedidos").select("id").eq("user_id", dueno).eq("campana_id", pedido_res.data[0]["campana_id"]).order("created_at").execute().data or []
             ids = [x["id"] for x in todos]
             total_usuario = len(ids)
             numero = ids.index(pedido_id) + 1 if pedido_id in ids else None
@@ -1593,9 +1712,9 @@ def cambiar_estado_pedido(pedido_id: str, nuevo_estado: EstadoPedido, authorizat
             if respuesta.data and estado_antes != nuevo_estado.estado:
                 ped = respuesta.data[0]
                 u = cliente_seguro.table("usuarios").select("nombre").eq("id", ped.get("user_id")).execute().data
-                dets = cliente_seguro.table("detalles_pedido").select("modelo, precio_unitario, cantidad").eq("pedido_id", pedido_id).execute().data
+                dets = cliente_seguro.table("detalles_pedido").select("producto_id, modelo, precio_unitario, cantidad").eq("pedido_id", pedido_id).execute().data
                 fecha = datetime.fromisoformat(str(ped.get("created_at")).replace("Z", "+00:00")) if ped.get("created_at") else datetime.now(timezone.utc)
-                _enviar_a_hoja((u[0]["nombre"] if u else ""), fecha, dets, str(pedido_id), _etiqueta_pedido(cliente_seguro, ped), nuevo_estado.estado)
+                _enviar_a_hoja(cliente_seguro, ped, (u[0]["nombre"] if u else ""), fecha, dets, nuevo_estado.estado)
         except Exception:
             logging.exception("No se pudo actualizar la hoja")
         return {"mensaje": "Estado actualizado", "data": respuesta.data}
@@ -1704,18 +1823,10 @@ def descargar_3mf_pedido(pedido_id: str, detalle: Optional[str] = None, authoriz
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
 
-def _pedidos_para_cola(authorization: Optional[str], estado: str, pago: str = "todos"):
-    if not authorization:
-        raise HTTPException(status_code=401, detail="No autorizado")
-    token = authorization.replace("Bearer ", "")
-    cliente = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
-    user_id = cliente.auth.get_user(token).user.id
-    perfil = cliente.table("usuarios").select("administrador").eq("id", user_id).single().execute()
-    if not perfil.data or not perfil.data.get("administrador"):
-        raise HTTPException(status_code=403, detail="Solo administradores")
-    datos = cliente.table("pedidos").select("id, estado, pagado, created_at, usuarios!user_id(nombre, curso), detalles_pedido(id, modelo, color, personalizacion, cantidad, hechas, pagadas, empaquetadas)") \
-        .eq("estado", estado).execute().data
-    return _filtrar_pago(datos, pago)
+def _pedidos_para_cola(authorization: Optional[str], estado: str, pago: str = "todos", campana: Optional[int] = None):
+    cliente = _exigir_admin(authorization)
+    datos = _pedidos_de(cliente, _campana_vista(cliente, campana), "id, user_id, estado, pagado, created_at, curso, detalles_pedido(id, modelo, color, personalizacion, cantidad, hechas, pagadas, empaquetadas)")
+    return _filtrar_pago([p for p in datos if p.get("estado") == estado], pago)
 
 
 def _texto_bola(d: dict) -> str:
@@ -1725,8 +1836,8 @@ def _texto_bola(d: dict) -> str:
 
 
 def _nombrada(d: dict) -> bool:
-    """Si la bola se imprime: con nombre o lisa. Solo se ignora una figura que no se reconoce."""
-    return bool(_texto_bola(d)) or bool(figura_para(d.get("modelo") or ""))
+    """Si hay que hacerla: con nombre o lisa, tenga o no su 3MF en la web."""
+    return bool(_texto_bola(d)) or bool((d.get("modelo") or "").strip())
 
 
 def _revisar_completado(cs, pedido_id: str):
@@ -1734,7 +1845,7 @@ def _revisar_completado(cs, pedido_id: str):
     ped = cs.table("pedidos").select("*").eq("id", pedido_id).execute().data
     if not ped or ped[0].get("estado") != "Pendiente":
         return ped[0].get("estado") if ped else None
-    dets = cs.table("detalles_pedido").select("id, personalizacion, cantidad, hechas, modelo, precio_unitario").eq("pedido_id", pedido_id).execute().data or []
+    dets = cs.table("detalles_pedido").select("id, producto_id, personalizacion, cantidad, hechas, modelo, precio_unitario").eq("pedido_id", pedido_id).execute().data or []
     nombradas = [d for d in dets if _nombrada(d)]
     if not nombradas or any((d.get("hechas") or 0) < (d.get("cantidad") or 1) for d in nombradas):
         return "Pendiente"
@@ -1742,7 +1853,7 @@ def _revisar_completado(cs, pedido_id: str):
     try:
         u = cs.table("usuarios").select("nombre").eq("id", ped[0].get("user_id")).execute().data
         fecha = datetime.fromisoformat(str(ped[0].get("created_at")).replace("Z", "+00:00")) if ped[0].get("created_at") else datetime.now(timezone.utc)
-        _enviar_a_hoja((u[0]["nombre"] if u else ""), fecha, dets, str(pedido_id), _etiqueta_pedido(cs, ped[0]), "Completado")
+        _enviar_a_hoja(cs, ped[0], (u[0]["nombre"] if u else ""), fecha, dets, "Completado")
     except Exception:
         logging.exception("No se pudo actualizar la hoja")
     return "Completado"
@@ -1856,10 +1967,10 @@ def marcar_pack_hecho(datos: HechasPack, authorization: Optional[str] = Header(N
 
 
 @app.get("/api/admin/impresion")
-def cola_impresion(estado: str = "Pendiente", pago: str = "todos", authorization: Optional[str] = Header(None)):
+def cola_impresion(estado: str = "Pendiente", pago: str = "todos", campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
     """Bolas con nombre de los pedidos en ese estado, agrupadas por color."""
     try:
-        return _cola_impresion(_pedidos_para_cola(authorization, estado, pago), estado == "Pendiente")
+        return _cola_impresion(_pedidos_para_cola(authorization, estado, pago, campana), estado == "Pendiente")
     except HTTPException:
         raise
     except Exception as e:
@@ -1868,12 +1979,12 @@ def cola_impresion(estado: str = "Pendiente", pago: str = "todos", authorization
 
 
 @app.get("/api/admin/impresion/3mf")
-def cola_impresion_3mf(color: Optional[str] = None, cliente: Optional[str] = None, pack: Optional[int] = None, orden: str = "antiguos", formato: str = "3mf", estado: str = "Pendiente", pago: str = "todos", authorization: Optional[str] = Header(None)):
+def cola_impresion_3mf(color: Optional[str] = None, cliente: Optional[str] = None, pack: Optional[int] = None, orden: str = "antiguos", formato: str = "3mf", estado: str = "Pendiente", pago: str = "todos", campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
     """Zip con los 3MF de las bolas de un color (para imprimirlas juntas) o de una persona."""
     if color is None and cliente is None:
         raise HTTPException(status_code=400, detail="Indica color o cliente")
     try:
-        return _respuesta_cola(_cola_impresion(_pedidos_para_cola(authorization, estado, pago), estado == "Pendiente"), color, cliente, pack, orden, formato)
+        return _respuesta_cola(_cola_impresion(_pedidos_para_cola(authorization, estado, pago, campana), estado == "Pendiente"), color, cliente, pack, orden, formato)
     except HTTPException:
         raise
     except Exception as e:
@@ -1897,36 +2008,70 @@ def eliminar_pedido_admin(pedido_id: str, authorization: Optional[str] = Header(
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
 
+def _con_coste(p: dict) -> dict:
+    c = p.pop("costes_producto", None)
+    c = c[0] if isinstance(c, list) and c else c
+    p["coste"] = c["coste"] if c else None
+    return p
+
+
+@app.get("/api/admin/productos")
+def productos_admin(campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
+    """Productos de una campaña para el panel, tambien los ocultos, con lo que cuesta hacer cada uno."""
+    try:
+        cliente = _exigir_admin(authorization)
+        filas = cliente.table("productos").select("*, modelos(*), costes_producto(coste)").eq("campana_id", _campana_vista(cliente, campana)).order("created_at").execute().data or []
+        return [_con_coste(p) for p in filas]
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="Error al obtener productos")
+
+
+@app.get("/api/admin/productos/{producto_id}")
+def producto_admin(producto_id: str, authorization: Optional[str] = Header(None)):
+    try:
+        r = _exigir_admin(authorization).table("productos").select("*, modelos(*), costes_producto(coste), campanas(nombre)").eq("id", producto_id).execute().data
+        if not r:
+            raise HTTPException(status_code=404, detail="Ese producto no existe.")
+        return _con_coste(r[0])
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="Error al obtener el producto")
+
+
 @app.post("/api/admin/productos")
 def crear_producto_admin(datos: ProductoAdminCrear, authorization: Optional[str] = Header(None)):
-    token = authorization.replace("Bearer ", "") if authorization else ""
     try:
-        cliente_seguro = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
-        try:
-            res = cliente_seguro.table("productos").insert(datos.dict()).execute()
-        except Exception:
-            # Aun no existen las columnas de oferta (falta ofertas.sql): se crea sin ellas
-            res = cliente_seguro.table("productos").insert({k: v for k, v in datos.dict().items() if k not in CAMPOS_OFERTA}).execute()
-        return res.data[0]
+        cliente = _exigir_admin(authorization)
+        fila = datos.dict(exclude={"coste"})
+        fila["campana_id"] = _campana_vista(cliente, datos.campana_id)
+        producto = cliente.table("productos").insert(fila).execute().data[0]
+        coste = datos.coste if datos.coste is not None else _coste_por_nombre(datos.nombre)
+        if coste is not None:
+            _guardar_coste(cliente, producto["id"], coste)
+        return {**producto, "coste": coste}
+    except HTTPException:
+        raise
     except Exception as e:
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
 
 @app.patch("/api/admin/productos/{producto_id}")
 def actualizar_producto_admin(producto_id: str, datos: ProductoAdminUpdate, authorization: Optional[str] = Header(None)):
-    token = authorization.replace("Bearer ", "") if authorization else ""
     try:
-        cliente_seguro = create_client(SUPABASE_URL, SUPABASE_KEY, options=ClientOptions(headers={"Authorization": f"Bearer {token}"}))
-        update_data = {k: v for k, v in datos.dict().items() if v is not None}
-        try:
-            res = cliente_seguro.table("productos").update(update_data).eq("id", producto_id).execute()
-        except Exception:
-            # Aun no existen las columnas de oferta (falta ofertas.sql): se guarda el resto
-            resto = {k: v for k, v in update_data.items() if k not in CAMPOS_OFERTA}
-            if len(resto) == len(update_data):
-                raise
-            res = cliente_seguro.table("productos").update(resto).eq("id", producto_id).execute()
-        return res.data
+        cliente = _exigir_admin(authorization)
+        enviados = datos.dict(exclude_unset=True)
+        update_data = {k: v for k, v in enviados.items() if v is not None and k != "coste"}
+        data = cliente.table("productos").update(update_data).eq("id", producto_id).execute().data if update_data else []
+        if "coste" in enviados:   # vacio: se quita
+            _guardar_coste(cliente, producto_id, datos.coste)
+        return data
+    except HTTPException:
+        raise
     except Exception as e:
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
@@ -2001,7 +2146,7 @@ def eliminar_modelo(modelo_id: str, authorization: Optional[str] = Header(None))
         raise HTTPException(status_code=500, detail="Ha ocurrido un error en el servidor. Inténtalo de nuevo.")
 
 @app.get("/api/admin/usuarios")
-def obtener_usuarios_admin(authorization: Optional[str] = Header(None)):
+def obtener_usuarios_admin(campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
     if not authorization:
         raise HTTPException(status_code=401, detail="No autorizado")
     
@@ -2014,12 +2159,12 @@ def obtener_usuarios_admin(authorization: Optional[str] = Header(None)):
             options=ClientOptions(headers={"Authorization": f"Bearer {token}"})
         )
         
-        res = cliente_admin.table("usuarios").select("*, pedidos(id)").execute()
+        campana = _campana_vista(cliente_admin, campana)
+        res = cliente_admin.table("usuarios").select("*, pedidos(campana_id)").execute()
         
         usuarios_procesados = []
         for u in res.data:
-            lista_pedidos = u.get("pedidos") or []
-            u["num_pedidos"] = len(lista_pedidos)
+            u["num_pedidos"] = sum(1 for p in (u.get("pedidos") or []) if p["campana_id"] == campana)
             u.pop("pedidos", None) 
             usuarios_procesados.append(u)
             
@@ -2299,11 +2444,11 @@ def _perfil_usuario(cliente, usuario_id: str):
     if not u:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     u = u[0]
-    peds = cliente.table("pedidos").select("id, estado, total, pagado, nota, created_at, detalles_pedido(id, producto_id, modelo, color, personalizacion, cantidad, precio_unitario, hechas, pagadas, empaquetadas)") \
+    peds = cliente.table("pedidos").select("id, estado, total, pagado, nota, created_at, curso, campana_id, campanas(nombre, activa), detalles_pedido(id, producto_id, modelo, color, personalizacion, cantidad, precio_unitario, hechas, pagadas, empaquetadas)") \
         .eq("user_id", usuario_id).order("created_at").execute().data or []
     salida = []
-    for n, p in enumerate(peds, start=1):
-        salida.append({"id": p["id"], "codigo": _codigo_pedido(u, n), "estado": p.get("estado"), "pagado": bool(p.get("pagado")),
+    for p, n in zip(peds, _numerar(peds)):
+        salida.append({"id": p["id"], "codigo": _codigo_pedido(_persona({"usuarios": u, "curso": p.get("curso")}), n), "campana_id": p["campana_id"], "campana": p["campanas"], "estado": p.get("estado"), "pagado": bool(p.get("pagado")),
                        "total": p.get("total"), "nota": p.get("nota"), "creado": p.get("created_at"), "lineas": p.get("detalles_pedido") or []})
     return {"usuario": u, "pedidos": salida}
 
@@ -2332,17 +2477,6 @@ def _escribir(consulta, error: str):
         logging.error("La base de datos no cambio ninguna fila: %s", error)
         raise HTTPException(status_code=500, detail=error)
     return r
-
-
-def _comprobar_editable(cliente, pedido_id: str):
-    """El admin solo puede cambiar pedidos Pendientes y sin pagar."""
-    r = cliente.table("pedidos").select("estado, pagado").eq("id", pedido_id).execute().data
-    if not r:
-        raise HTTPException(status_code=404, detail="Pedido no encontrado")
-    if r[0].get("pagado") and r[0].get("estado") != "Cancelado":
-        raise HTTPException(status_code=409, detail="Este pedido ya está pagado y no se puede cambiar.")
-    if r[0].get("estado") != "Pendiente":
-        raise HTTPException(status_code=409, detail="Solo se pueden cambiar pedidos Pendientes.")
 
 
 @app.patch("/api/admin/pedidos/{pedido_id}/anular")
@@ -2598,13 +2732,14 @@ def obtener_mis_pedidos(authorization: Optional[str] = Header(None)):
             SUPABASE_KEY, 
             options=ClientOptions(headers={"Authorization": f"Bearer {token}"})
         )
-        respuesta = cliente_seguro.table("pedidos")\
-            .select("*, usuarios!user_id(nombre, curso, email), detalles_pedido(id)")\
+        pedidos = cliente_seguro.table("pedidos")\
+            .select("*, usuarios!user_id(nombre, curso, email), campanas(nombre, activa), detalles_pedido(id)")\
             .eq("user_id", user_id)\
-            .order('created_at', desc=True)\
-            .execute()
-            
-        return respuesta.data
+            .order("created_at")\
+            .execute().data or []
+        for p, n in zip(pedidos, _numerar(pedidos)):
+            p.update(numero=n, usuarios=_persona(p))
+        return pedidos[::-1]
     except Exception as e:
         logging.exception("Error interno")
         raise HTTPException(status_code=500, detail="Error al obtener tus pedidos")
@@ -2780,6 +2915,7 @@ def cambiar_tema(datos: TemaWeb, authorization: Optional[str] = Header(None)):
     try:
         cliente = _exigir_admin(authorization)
         cliente.table("configuracion").upsert({"clave": "tema", "valor": datos.tema}).execute()
+        cliente.table("campanas").update({"tema": datos.tema}).eq("activa", True).execute()
         return {"tema": datos.tema}
     except HTTPException:
         raise
@@ -2800,7 +2936,7 @@ _ORDEN_MODELOS = ["Galleta de jengibre", "Reno", "Oso", "Estrella", "Árbol", "C
 
 def _modelo_resumen(modelo):
     """Nombre del modelo del detalle -> una de las columnas del resumen."""
-    return _NOMBRE_FIGURA.get(figura_para(modelo or ""), "Otros")
+    return _NOMBRE_FIGURA.get(figura_para(modelo or "")) or (modelo or "").strip() or "Otros"
 
 
 def _codigo_pedido(u: dict, numero: int) -> str:
@@ -2823,7 +2959,8 @@ def _agregar_resumen(usuarios, pagados=None):
             # Los pedidos cancelados no cuentan en el resumen
             if (p.get("estado") or "") == "Cancelado":
                 continue
-            codigo = _codigo_pedido(u, n)
+            persona = _persona({"usuarios": u, "curso": p.get("curso")})
+            codigo = _codigo_pedido(persona, n)
             bolas = sum(int(d.get("cantidad") or 1) for d in (p.get("detalles_pedido") or []))
             total = round(float(p.get("total") or 0), 2)
             pagado = bool(p.get("pagado")) if pagados is None else p.get("id") in pagados
@@ -2837,10 +2974,10 @@ def _agregar_resumen(usuarios, pagados=None):
                 celda["cantidad"] += cant
                 celda["estados"][est] = celda["estados"].get(est, 0) + cant
             filas.append({"id": str(p.get("id")), "usuario_id": u.get("id"), "nombre": u.get("nombre") or "", "email": u.get("email") or "",
-                          "curso": u.get("curso") or "", "profesor": bool(u.get("profesor")), "num_pedidos": 1, "ids_pedidos": [codigo],
+                          "curso": persona.get("curso") or "", "profesor": bool(u.get("profesor")), "num_pedidos": 1, "ids_pedidos": [codigo],
                           "estado": est, "bolas": bolas, "total": total, "pagado": pagado, "cobrado": total if pagado else 0.0, "modelos": modelos})
     filas.sort(key=lambda f: (f["nombre"].lower(), f["ids_pedidos"][0]))
-    columnas = [m for m in _ORDEN_MODELOS if m in usados] + (["Otros"] if "Otros" in usados else [])
+    columnas = [m for m in _ORDEN_MODELOS if m in usados] + sorted(usados - set(_ORDEN_MODELOS))
     return {
         "filas": filas,
         "modelos": columnas,
@@ -2892,57 +3029,222 @@ def _exigir_admin(authorization: Optional[str]):
     return cliente
 
 
+# ---------------------------------------------------------------
+# Campañas: cada temporada (Navidad 2026, San Valentín 2027...) tiene sus pedidos, su hoja de gastos
+# y sus productos. Una sola está en la tienda. Las demás se guardan enteras y se ven desde el panel.
+# Hace falta documentacion/campanas.sql.
+# ---------------------------------------------------------------
+def _campana_activa(cliente) -> int:
+    """La campaña que está en la tienda."""
+    r = cliente.table("campanas").select("id").eq("activa", True).execute().data
+    if not r:
+        raise HTTPException(status_code=503, detail="No hay ninguna campaña en la tienda.")
+    return r[0]["id"]
+
+
+def _campana_vista(cliente, campana: Optional[int]) -> int:
+    """La campaña que se está mirando en el panel. Si la web no dice cuál, la de la tienda."""
+    return _campana_activa(cliente) if campana is None else campana
+
+
+def _persona(ped: dict) -> dict:
+    """Quien hizo el pedido. Si cambió de curso después de una campaña antigua, sale el curso que tenía entonces."""
+    u = dict(ped.get("usuarios") or {})
+    if ped.get("curso"):
+        u["curso"] = ped["curso"]
+    return u
+
+
+def _numerar(pedidos: list) -> list:
+    """Número visible de cada pedido: cada persona empieza en el 1 en cada campaña. Vienen del más antiguo al más nuevo."""
+    cuenta: dict = {}
+    salida = []
+    for p in pedidos:
+        clave = (p.get("user_id"), p.get("campana_id"))
+        cuenta[clave] = cuenta.get(clave, 0) + 1
+        salida.append(cuenta[clave])
+    return salida
+
+
+def _pedidos_de(cliente, campana: int, columnas: str) -> list:
+    """Pedidos de una campaña, del más antiguo al más nuevo, con su persona y su código visible."""
+    pedidos = cliente.table("pedidos").select(columnas + ", usuarios!user_id(nombre, curso, email)") \
+        .eq("campana_id", campana).order("created_at").execute().data or []
+    for p, n in zip(pedidos, _numerar(pedidos)):
+        p["usuarios"] = _persona(p)
+        p["codigo"] = _codigo_pedido(p["usuarios"], n) if p["usuarios"].get("email") else "#" + str(p["id"])[:8].upper()
+    return pedidos
+
+
+def _funcion_bd(cliente, nombre: str, **datos):
+    """Llama a una función de la base de datos. Lo que ella avisa con raise exception sale tal cual en la web."""
+    try:
+        return cliente.rpc(nombre, datos).execute().data
+    except APIError as e:
+        if e.code == "P0001":
+            raise HTTPException(status_code=409, detail=e.message)
+        raise
+
+
+def _datos_campana(datos: CampanaDatos) -> dict:
+    nombre = " ".join(datos.nombre.split())
+    if len(nombre) < 3:
+        raise HTTPException(status_code=400, detail="Escribe el nombre de la campaña.")
+    if datos.tema not in TEMAS_WEB:
+        raise HTTPException(status_code=400, detail="Tema no valido")
+    return {"nombre": nombre, "tema": datos.tema}
+
+
+def _guardar_campana(consulta):
+    try:
+        return consulta.execute().data
+    except APIError as e:
+        if e.code == "23505":
+            raise HTTPException(status_code=409, detail="Ya hay una campaña con ese nombre.")
+        raise
+
+
+@app.get("/api/admin/campanas")
+def listar_campanas(authorization: Optional[str] = Header(None)):
+    """Todas las campañas con su recuento. La de la tienda va primero, luego las que se preparan y luego las antiguas."""
+    try:
+        return _exigir_admin(authorization).rpc("resumen_campanas", {}).execute().data or []
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="No se pudieron cargar las campañas")
+
+
+@app.post("/api/admin/campanas")
+def crear_campana(datos: CampanaDatos, authorization: Optional[str] = Header(None)):
+    """Crea una campaña vacía, en preparación. La tienda no cambia hasta que se abra."""
+    try:
+        cliente = _exigir_admin(authorization)
+        fila = _datos_campana(datos)
+        fila["pestana"] = re.sub(r"[\[\]*?:/\\']", " ", fila["nombre"]).strip() or fila["nombre"]
+        return _guardar_campana(cliente.table("campanas").insert(fila))[0]
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="No se pudo crear la campaña")
+
+
+@app.patch("/api/admin/campanas/{campana_id}")
+def editar_campana(campana_id: int, datos: CampanaDatos, authorization: Optional[str] = Header(None)):
+    """Cambia el nombre o el tema. Su pestaña del Excel se queda con el nombre que tenía."""
+    try:
+        cliente = _exigir_admin(authorization)
+        r = _guardar_campana(cliente.table("campanas").update(_datos_campana(datos)).eq("id", campana_id))
+        if not r:
+            raise HTTPException(status_code=404, detail="Esa campaña no existe")
+        if r[0]["activa"]:
+            cliente.table("configuracion").upsert({"clave": "tema", "valor": datos.tema}).execute()
+        return r[0]
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="No se pudo guardar la campaña")
+
+
+@app.post("/api/admin/campanas/{campana_id}/abrir")
+def abrir_campana(campana_id: int, authorization: Optional[str] = Header(None)):
+    """Pone la campaña en la tienda. La que estaba pasa a antiguas con todo guardado. Dice también si el Excel está listo."""
+    try:
+        cliente = _exigir_admin(authorization)
+        _funcion_bd(cliente, "abrir_campana", p_id=campana_id)
+        return {"mensaje": "Campaña abierta", "excel": _preparar_pestana(_pestana_de(cliente, campana_id))}
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="No se pudo abrir la campaña")
+
+
+@app.post("/api/admin/campanas/{campana_id}/copiar")
+def copiar_productos(campana_id: int, datos: CopiarProductos, authorization: Optional[str] = Header(None)):
+    """Copia productos de otra campaña con sus modelos y su coste. Los originales no se tocan."""
+    try:
+        return {"copiados": _funcion_bd(_exigir_admin(authorization), "copiar_productos", p_ids=datos.productos, p_campana=campana_id)}
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="No se pudieron copiar los productos")
+
+
+@app.delete("/api/admin/campanas/{campana_id}")
+def borrar_campana(campana_id: int, authorization: Optional[str] = Header(None)):
+    """Borra una campaña que no se ha abierto nunca, con los productos que tuviera."""
+    try:
+        _funcion_bd(_exigir_admin(authorization), "borrar_campana", p_id=campana_id)
+        return {"mensaje": "Campaña borrada"}
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Error interno")
+        raise HTTPException(status_code=500, detail="No se pudo borrar la campaña")
+
+
+# ---------- Lo que cuesta hacer cada figura ----------
+# Lo pone el admin en la ficha del producto. Estos son los de Navidad, por si un producto no lo tiene puesto.
 _COSTES_FIGURA = {"reno": 0.18, "estrella": 0.16, "arbol": 0.14, "galleta": 0.16, "oso": 0.19, "calcet": 0.19}
 
 
-def _coste_figura(figura: str, estado: str) -> float:
-    """Coste de hacer una figura. Solo cuenta si el pedido esta Completado o Entregado."""
-    if estado not in _ESTADOS_PARA_HOJA:
-        return 0.0
+def _coste_por_nombre(figura: Optional[str]) -> Optional[float]:
     import unicodedata
     n = unicodedata.normalize("NFD", (figura or "").lower()).encode("ascii", "ignore").decode()
-    for clave, valor in _COSTES_FIGURA.items():
-        if clave in n:
-            return valor
-    return 0.0
+    return next((valor for clave, valor in _COSTES_FIGURA.items() if clave in n), None)
+
+
+def _costes(cliente) -> dict:
+    """Coste puesto en cada producto. Se lee con la clave de servicio porque un alumno al pedir no puede verlo."""
+    filas = _cliente_servicio(cliente).table("costes_producto").select("producto_id, coste").execute().data or []
+    return {f["producto_id"]: float(f["coste"]) for f in filas}
+
+
+def _coste_unitario(linea: dict, costes: dict) -> float:
+    puesto = costes.get(linea.get("producto_id"))
+    return puesto if puesto is not None else (_coste_por_nombre(linea.get("modelo")) or 0.0)
+
+
+def _guardar_coste(cliente, producto_id: str, coste: Optional[float]) -> None:
+    if coste is None:
+        cliente.table("costes_producto").delete().eq("producto_id", producto_id).execute()
+    else:
+        cliente.table("costes_producto").upsert({"producto_id": producto_id, "coste": coste}).execute()
 
 
 @app.get("/api/admin/hoja")
-def hoja_de_gastos(authorization: Optional[str] = Header(None)):
-    """Lo mismo que el Excel: una fila por figura con coste, beneficio, estado y pagado, mas los totales."""
+def hoja_de_gastos(campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
+    """Hoja de gastos de una campaña: una fila por figura con coste, beneficio, estado y pagado, mas los totales.
+    El coste solo cuenta si el pedido esta Completado o Entregado."""
     try:
         cliente = _exigir_admin(authorization)
         from zoneinfo import ZoneInfo
-        from datetime import datetime as _dt
-        pedidos = cliente.table("pedidos")\
-            .select("id, user_id, estado, pagado, created_at, usuarios!user_id(nombre, curso, email), detalles_pedido(modelo, precio_unitario, cantidad)")\
-            .order("created_at").execute().data or []
-        import re as _re, unicodedata as _ud
-        contador_usuario: dict = {}
+        pedidos = _pedidos_de(cliente, _campana_vista(cliente, campana), "id, user_id, estado, pagado, created_at, curso, detalles_pedido(producto_id, modelo, precio_unitario, cantidad)")
+        costes = _costes(cliente)
         letras: dict = {}
         filas = []
         for n, ped in enumerate(pedidos, start=1):
-            clave = ped.get("user_id") or ped.get("id")
-            contador_usuario[clave] = contador_usuario.get(clave, 0) + 1
-            u = ped.get("usuarios") or {}
-            correo = str(u.get("email") or "").split("@")[0].strip().lower()
-            curso = _re.sub(r"[^a-z0-9]", "", _ud.normalize("NFD", str(u.get("curso") or "")).encode("ascii", "ignore").decode().lower())
-            etiqueta = "-".join([x for x in [correo, curso, str(contador_usuario[clave]).zfill(2)] if x]) if correo else "#" + str(ped["id"])[:8].upper()
-            f = _dt.fromisoformat(str(ped.get("created_at")).replace("Z", "+00:00")) if ped.get("created_at") else None
+            u = ped["usuarios"]
+            f = datetime.fromisoformat(str(ped.get("created_at")).replace("Z", "+00:00")) if ped.get("created_at") else None
             fecha = f.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M") if f else ""
             estado = ped.get("estado") or ""
             pagado = bool(ped.get("pagado"))
             for d in ped.get("detalles_pedido") or []:
+                figura = _figura_corta(d.get("modelo"))
+                letra = figura[:1].upper()
+                precio = float(d.get("precio_unitario") or 0)
+                coste = _coste_unitario(d, costes) if estado in _ESTADOS_PARA_HOJA else 0.0
                 for _ in range(int(d.get("cantidad") or 1)):
-                    figura = _figura_corta(d.get("modelo"))
-                    letra = figura[:1].upper()
                     letras[letra] = letras.get(letra, 0) + 1
-                    precio = float(d.get("precio_unitario") or 0)
-                    coste = _coste_figura(figura, estado)
                     filas.append({"id_figura": f"{letra}{letras[letra]:03d}", "id_pedido": f"P{n:03d}", "cliente": u.get("nombre") or "",
                                   "fecha": fecha, "figura": figura, "precio": precio, "coste": coste,
                                   "beneficio": round((precio - coste) if pagado else -coste, 2),
-                                  "pedido_web": etiqueta, "estado": estado, "pagado": pagado, "user_id": ped.get("user_id"), "pedido_id": str(ped["id"])})
+                                  "pedido_web": ped["codigo"], "estado": estado, "pagado": pagado, "user_id": ped.get("user_id"), "pedido_id": str(ped["id"])})
         validas = [x for x in filas if x["estado"] != "Cancelado"]
         totales = {"figuras": len(filas),
                    "precio": round(sum(x["precio"] for x in validas), 2),
@@ -2959,12 +3261,11 @@ def hoja_de_gastos(authorization: Optional[str] = Header(None)):
 
 
 @app.get("/api/admin/pagos")
-def lista_pagos(authorization: Optional[str] = Header(None)):
+def lista_pagos(campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
     """Personas con sus bolas y su dinero, para filtrar por pagado y por curso en el panel."""
     try:
         cliente = _exigir_admin(authorization)
-        pedidos = cliente.table("pedidos").select("id, user_id, estado, usuarios!user_id(nombre, curso), detalles_pedido(id, modelo, personalizacion, cantidad, precio_unitario, pagadas)").execute().data or []
-        return _lista_pagos(pedidos)
+        return _lista_pagos(_pedidos_de(cliente, _campana_vista(cliente, campana), "id, user_id, estado, curso, detalles_pedido(id, modelo, personalizacion, cantidad, precio_unitario, pagadas)"))
     except HTTPException:
         raise
     except Exception:
@@ -2973,12 +3274,15 @@ def lista_pagos(authorization: Optional[str] = Header(None)):
 
 
 @app.get("/api/admin/resumen")
-def resumen_admin(authorization: Optional[str] = Header(None)):
+def resumen_admin(campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
     """Tabla resumen para el admin: que persona ha pedido cuantas bolas y cuanto ha gastado."""
     try:
         cliente = _exigir_admin(authorization)
-        usuarios = cliente.table("usuarios").select("id, nombre, email, curso, profesor, pedidos(id, total, estado, pagado, created_at, detalles_pedido(cantidad, modelo))").execute().data
-        return _agregar_resumen(usuarios or [])
+        campana = _campana_vista(cliente, campana)
+        usuarios = cliente.table("usuarios").select("id, nombre, email, curso, profesor, pedidos(id, total, estado, pagado, created_at, curso, campana_id, detalles_pedido(cantidad, modelo))").execute().data or []
+        for u in usuarios:
+            u["pedidos"] = [p for p in u["pedidos"] if p["campana_id"] == campana]
+        return _agregar_resumen(usuarios)
     except HTTPException:
         raise
     except Exception:
@@ -3007,15 +3311,16 @@ def marcar_pedido_pagado(pedido_id: str, datos: PagadoUsuario, authorization: Op
 
 
 @app.patch("/api/admin/resumen/{usuario_id}/pagado")
-def marcar_pagado(usuario_id: str, datos: PagadoUsuario, authorization: Optional[str] = Header(None)):
-    """El admin marca si una persona ya ha pagado. Se marcan todos sus pedidos que no estan cancelados."""
+def marcar_pagado(usuario_id: str, datos: PagadoUsuario, campana: Optional[int] = None, authorization: Optional[str] = Header(None)):
+    """El admin marca si una persona ya ha pagado. Se marcan sus pedidos de esa campaña que no estan cancelados."""
     try:
         cliente = _exigir_admin(authorization)
+        campana = _campana_vista(cliente, campana)
         cs = _cliente_servicio(cliente)
-        for ped in cs.table("pedidos").select("id").eq("user_id", usuario_id).neq("estado", "Cancelado").execute().data or []:
+        for ped in cs.table("pedidos").select("id").eq("user_id", usuario_id).eq("campana_id", campana).neq("estado", "Cancelado").execute().data or []:
             _marcar_lineas(cs, ped["id"], "pagadas", datos.pagado)
-        _escribir(cs.table("pedidos").update({"pagado": datos.pagado}).eq("user_id", usuario_id).neq("estado", "Cancelado"), "No se pudo guardar el pago")
-        _pagado_en_hoja(cliente, usuario_id, datos.pagado)
+        _escribir(cs.table("pedidos").update({"pagado": datos.pagado}).eq("user_id", usuario_id).eq("campana_id", campana).neq("estado", "Cancelado"), "No se pudo guardar el pago")
+        _pagado_en_hoja(cliente, usuario_id, datos.pagado, campana)
         return {"mensaje": "Pago actualizado", "pagado": datos.pagado}
     except HTTPException:
         raise

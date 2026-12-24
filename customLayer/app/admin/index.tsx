@@ -17,7 +17,8 @@ import { useConfirmar } from '../../componentes/confirmar';
 import Tutorial from '../../componentes/tutorial';
 import { traducirError } from '../../lib/errores';
 import { aEnlace } from '../../lib/enlace';
-import { useFiltroGuardado, useEsPrimeraVez } from '../../lib/filtroGuardado';
+import { useAlCambiar, useFiltroGuardado } from '../../lib/filtroGuardado';
+import { paraFichero, porCampana, useCampana } from '../../lib/campana';
 
 /**
  * Pantalla principal del panel de administración para la gestión de pedidos.
@@ -26,9 +27,12 @@ import { useFiltroGuardado, useEsPrimeraVez } from '../../lib/filtroGuardado';
  * eliminarlos en lote y exportar una hoja de fabricación en formato CSV.
  * * @returns Componente que renderiza el gestor de pedidos completo.
  */
-export default function ListaPedidosAdmin() {
+export default porCampana(ListaPedidosAdmin);
+
+function ListaPedidosAdmin() {
     const styles = useEstilos(estilosEscritorio, estilosMovil);
     const router = useRouter();
+    const { vista, conCampana } = useCampana();
     const [pedidos, setPedidos] = useState<any[]>([]);
     
     const [openEstado, setOpenEstado] = useState(false);
@@ -58,7 +62,7 @@ export default function ListaPedidosAdmin() {
     const itemsPorPagina = 12;
 
     const [modoEliminar, setModoEliminar] = useState(false);
-    const { confirmar, dialogo } = useConfirmar();
+    const { confirmar, avisar, dialogo } = useConfirmar();
     const [seleccionados, setSeleccionados] = useState<string[]>([]);
 
     useEffect(() => {
@@ -71,11 +75,7 @@ export default function ListaPedidosAdmin() {
         return () => clearInterval(temporizador);
     }, []);
 
-    const primeraVez = useEsPrimeraVez();
-    useEffect(() => {
-        if (primeraVez.current) return;
-        setPaginaActual(1);
-    }, [filtroEstado, filtroCurso]);
+    useAlCambiar(() => setPaginaActual(1), [filtroEstado, filtroCurso]);
 
     /**
      * Obtiene la lista completa de pedidos desde la API para el panel de administración.
@@ -86,7 +86,7 @@ export default function ListaPedidosAdmin() {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return;
         try {
-            const respuesta = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/pedidos`, {
+            const respuesta = await fetch(conCampana(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/pedidos`), {
                 method: 'GET',
                 headers: { 'Authorization': `Bearer ${session.access_token}` }
             });
@@ -287,12 +287,13 @@ export default function ListaPedidosAdmin() {
     const enviarAlExcel = async () => {
         try {
             const { data: { session } } = await supabase.auth.getSession();
-            const respuesta = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/hoja/sincronizar`, {
+            const respuesta = await fetch(conCampana(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/hoja/sincronizar`), {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${session?.access_token}` },
             });
+            const datos = await respuesta.json().catch(() => ({}));
+            if (respuesta.status === 409) { await avisar(datos.detail); return; }
             if (!respuesta.ok) throw new Error('fallo');
-            const datos = await respuesta.json();
             Toast.show({ type: 'success', text1: 'Enviando al Excel', text2: `${plural(datos.pedidos, 'pedido', 'pedidos')}. Tarda unos segundos.` });
         } catch {
             Toast.show({ type: 'error', text1: 'No se pudo enviar al Excel' });
@@ -327,7 +328,7 @@ export default function ListaPedidosAdmin() {
                 const blob = new Blob([contenidoCSV], { type: 'text/csv;charset=utf-8;' });
                 const link = document.createElement('a');
                 link.href = URL.createObjectURL(blob);
-                link.setAttribute('download', 'hoja_fabricacion.csv');
+                link.setAttribute('download', `hoja_fabricacion${paraFichero(vista)}.csv`);
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);

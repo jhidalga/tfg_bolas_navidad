@@ -11,6 +11,8 @@ import { ofertasActivas, aplicarOfertasLocal } from '../../../lib/tema';
 import Toast from 'react-native-toast-message';
 import Desplegable from '../../../componentes/desplegable';
 import { aEnlace } from '../../../lib/enlace';
+import { porCampana, useCampana } from '../../../lib/campana';
+import CopiarProductos from '../../../componentes/copiarProductos';
 
 const ORDENES = ['Producto', 'Precio', 'Visibilidad', 'Personalizable', 'Estado'];
 /** Estas columnas empiezan con los "sí" arriba. El precio empieza con los más baratos. */
@@ -23,10 +25,15 @@ const ORDENES = ['Producto', 'Precio', 'Visibilidad', 'Personalizable', 'Estado'
  * hacia el formulario de creación de un nuevo producto.
  * * @returns Componente que renderiza el gestor de productos.
  */
-export default function AdminProductos() {
+export default porCampana(AdminProductos);
+
+function AdminProductos() {
     const styles = useEstilos(estilosEscritorio, estilosMovil);
     const router = useRouter();
     const movil = useWindowDimensions().width < 700;
+    const { campanas, vista, conCampana, recargar } = useCampana();
+    const [copiando, setCopiando] = useState(false);
+    const hayDeDonde = campanas.some(c => c.id !== vista?.id && c.productos > 0);
     const [productos, setProductos] = useState<any[]>([]);
     const [cargando, setCargando] = useState(true);
     const [busqueda, setBusqueda] = useState('');
@@ -69,13 +76,12 @@ export default function AdminProductos() {
 
     /**
      * Obtiene la lista del catálogo completo de productos desde la API.
-     * Se solicita explícitamente incluir los productos ocultos (`incluir_ocultos=true`)
-     * para que los administradores puedan gestionarlos.
+     * Vienen los de la campaña que se está mirando, también los ocultos, y con su coste.
      */
     const cargarProductos = async () => {
         try {
             const { data: { session } } = await supabase.auth.getSession();
-            const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/productos?incluir_ocultos=true`, {
+            const res = await fetch(conCampana(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/productos`), {
                 headers: { 'Authorization': `Bearer ${session?.access_token}` }
             });
             if (res.ok) {
@@ -125,6 +131,7 @@ export default function AdminProductos() {
 
     return (
         <View style={styles.contenedor}>
+            {copiando && vista ? <CopiarProductos destino={vista} alCerrar={(copiados) => { setCopiando(false); if (copiados) { cargarProductos(); recargar(); } }} /> : null}
             <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
                 
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 14, marginBottom: 16 }}>
@@ -150,6 +157,11 @@ export default function AdminProductos() {
                             value={busqueda}
                             onChangeText={setBusqueda}
                         />
+                        {hayDeDonde ? (
+                            <Pressable onPress={() => setCopiando(true)} style={{ paddingVertical: 12, paddingHorizontal: 16, borderRadius: 8, backgroundColor: '#e2e8f0', alignItems: 'center', marginTop: movil ? 10 : 0 }}>
+                                <Text style={{ color: '#1e293b', fontWeight: 'bold' }}>Copiar de otra campaña</Text>
+                            </Pressable>
+                        ) : null}
                         <Pressable style={styles.btnNuevoHeader} {...aEnlace('/admin/productos/nuevo', () => router.push('/admin/productos/nuevo'))}>
                             <Text style={styles.txtNuevoHeader}>+ Nuevo Producto</Text>
                         </Pressable>
@@ -190,7 +202,7 @@ export default function AdminProductos() {
 
                     {productosFiltrados.length === 0 ? (
                         <View style={styles.estadoVacio}>
-                            <Text style={styles.txtEstadoVacio}>No se encontraron productos.</Text>
+                            <Text style={styles.txtEstadoVacio}>{productos.length === 0 && vista ? `${vista.nombre} todavía no tiene productos.${hayDeDonde ? ' Crea uno o cópialos de otra campaña.' : ''}` : 'No se encontraron productos.'}</Text>
                         </View>
                     ) : (
                         productosPaginados.map((prod) => (
@@ -209,7 +221,9 @@ export default function AdminProductos() {
                                 <View style={styles.colDetalles}>
                                     <View style={styles.colInfo}>
                                         <Text style={styles.txtNombre}>{prod.nombre}</Text>
-                                        <Text style={styles.txtSub}>{plural(prod.modelos?.length || 0, 'modelo', 'modelos')}</Text>
+                                        <Text style={styles.txtSub}>
+                                            {plural(prod.modelos?.length || 0, 'modelo', 'modelos')} · {prod.coste == null ? <Text style={{ color: '#b45309', fontWeight: '700' }}>sin coste</Text> : `coste ${euros(prod.coste)}`}
+                                        </Text>
                                     </View>
                                     
                                     <Text style={styles.colPrecio}>{euros(prod.precio)}</Text>

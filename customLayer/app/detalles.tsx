@@ -139,7 +139,16 @@ export default function DetallesProducto() {
         );
     }
 
-    if (!producto) return null;
+    // Enlaces guardados de otra campaña: ese producto ya no está en la tienda
+    if (!producto) {
+        return (
+            <View style={{ flex: 1, backgroundColor: 'transparent' }}>
+                <Navbar />
+                {botonVolver}
+                <Text style={{ color: tc('#fff7ea'), fontSize: 16, textAlign: 'center', marginTop: 60, paddingHorizontal: 20 }}>Este producto ya no está a la venta.</Text>
+            </View>
+        );
+    }
 
     const modeloSeleccionado = producto.modelos?.find((m: any) => m.id === modelo);
     const imagenAMostrar = modeloSeleccionado?.imagen;

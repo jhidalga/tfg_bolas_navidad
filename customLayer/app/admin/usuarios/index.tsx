@@ -12,7 +12,8 @@ import { useConfirmar } from '../../../componentes/confirmar';
 import Desplegable from '../../../componentes/desplegable';
 import { useDepartamentos, useGrupos } from '../../../lib/cursos';
 import { aEnlace } from '../../../lib/enlace';
-import { useFiltroGuardado, useEsPrimeraVez } from '../../../lib/filtroGuardado';
+import { useAlCambiar, useFiltroGuardado } from '../../../lib/filtroGuardado';
+import { porCampana, useCampana } from '../../../lib/campana';
 
 const ORDENES = ['Nombre', 'Email', 'Curso', 'Profesor', 'Pedidos', 'Rol'];
 const INICIA_DESC = ['Profesor', 'Pedidos', 'Rol'];
@@ -26,7 +27,10 @@ const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
  * por nombre y alternar sus privilegios de administrador.
  * * @returns Componente que renderiza el gestor de usuarios.
  */
-export default function GestorUsuariosAdmin() {
+export default porCampana(GestorUsuariosAdmin);
+
+function GestorUsuariosAdmin() {
+    const { conCampana } = useCampana();
     const styles = useEstilos(estilosEscritorio, estilosMovil);
     const router = useRouter();
     const { confirmar, dialogo } = useConfirmar();
@@ -45,11 +49,7 @@ export default function GestorUsuariosAdmin() {
 
     useEffect(() => { cargarUsuarios(); }, []);
 
-    const primeraVez = useEsPrimeraVez();
-    useEffect(() => {
-        if (primeraVez.current) return;
-        setPaginaActual(1);
-    }, [busqueda, curso, depto, rol, prof, orden, descendente]);
+    useAlCambiar(() => setPaginaActual(1), [busqueda, curso, depto, rol, prof, orden, descendente]);
 
     /**
      * Muestra una notificación emergente (Toast) en pantalla.
@@ -69,7 +69,7 @@ export default function GestorUsuariosAdmin() {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return;
         try {
-            const res = await fetch(`${API_URL}/admin/usuarios`, {
+            const res = await fetch(conCampana(`${API_URL}/admin/usuarios`), {
                 headers: { 'Authorization': `Bearer ${session.access_token}` }
             });
             if (res.ok) {

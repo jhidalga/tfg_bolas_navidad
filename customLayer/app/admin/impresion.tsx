@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import { supabase } from '../../lib/supabase';
 import { aEnlace } from '../../lib/enlace';
 import { useFiltroGuardado } from '../../lib/filtroGuardado';
+import { porCampana, useCampana } from '../../lib/campana';
 
 /**
  * Cola de impresión.
@@ -14,8 +15,11 @@ import { useFiltroGuardado } from '../../lib/filtroGuardado';
  * para imprimir varias a la vez con el mismo filamento. Cada grupo se descarga en un zip con sus 3MF.
  * La descarga solo funciona en la versión web.
  */
-export default function ColaImpresion() {
+export default porCampana(ColaImpresion);
+
+function ColaImpresion() {
     const router = useRouter();
+    const { conCampana } = useCampana();
     const API = process.env.EXPO_PUBLIC_API_URL || '';
     const estado = 'Pendiente';   // los pedidos Completados no salen en la cola
     const [pago, setPago] = useFiltroGuardado<'todos' | 'pagados' | 'sin_pagar'>('impresion.pago', 'todos');
@@ -30,7 +34,7 @@ export default function ColaImpresion() {
             setCargando(true);
             try {
                 const { data: { session } } = await supabase.auth.getSession();
-                const res = await fetch(`${API}/api/admin/impresion?estado=${encodeURIComponent(estado)}&pago=${pago}`, {
+                const res = await fetch(conCampana(`${API}/api/admin/impresion?estado=${encodeURIComponent(estado)}&pago=${pago}`), {
                     headers: { 'Authorization': `Bearer ${session?.access_token}` }
                 });
                 setGrupos(res.ok ? await res.json() : []);
@@ -50,7 +54,7 @@ export default function ColaImpresion() {
         }
         try {
             const { data: { session } } = await supabase.auth.getSession();
-            const res = await fetch(`${API}/api/admin/impresion/3mf?${consulta}&estado=${encodeURIComponent(estado)}&pago=${pago}`, {
+            const res = await fetch(conCampana(`${API}/api/admin/impresion/3mf?${consulta}&estado=${encodeURIComponent(estado)}&pago=${pago}`), {
                 headers: { 'Authorization': `Bearer ${session?.access_token}` }
             });
             if (!res.ok) {

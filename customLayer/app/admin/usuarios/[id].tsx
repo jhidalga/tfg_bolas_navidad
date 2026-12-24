@@ -1,7 +1,7 @@
 import { View, Text, Pressable, ScrollView, ActivityIndicator, Platform, Linking, TextInput, Image, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import Toast from 'react-native-toast-message';
 import { supabase } from '../../../lib/supabase';
 import { euros, plural } from '../../../lib/formato';
@@ -51,8 +51,10 @@ export default function PerfilUsuarioAdmin() {
     const [datos, setDatos] = useState<any>(null);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState('');
-    const [catalogo, setCatalogo] = useState<any[]>([]);
+    /** Productos de cada campaña en la que esta persona tiene pedidos. */
+    const [catalogos, setCatalogos] = useState<Record<number, any[]>>({});
     const [edit, setEdit] = useState<any>(null);
+    const catalogoDe = (pedidoId: string) => catalogos[datos?.pedidos?.find((x: any) => x.id === pedidoId)?.campana_id] || [];
     const [correo, setCorreo] = useState<{ asunto: string; mensaje: string; responde_a?: string } | null>(null);
     const scrollHilo = useRef<ScrollView>(null);
     const [hilo, setHilo] = useState<{ cargando: boolean; error: string; correos: any[] }>({ cargando: false, error: '', correos: [] });
@@ -126,12 +128,18 @@ export default function PerfilUsuarioAdmin() {
         }
     };
     useEffect(() => { if (envio?.configurado) cargarCorreos(); }, [id, envio?.configurado]);
+    const campanasSuyas = Array.from(new Set<number>((datos?.pedidos || []).map((p: any) => p.campana_id))).join(',');
     useEffect(() => {
-        fetch(`${API_URL}/productos`).then(r => r.json()).then(d => Array.isArray(d) && setCatalogo(d.filter((x: any) => !x.deshabilitado))).catch(() => {});
-    }, []);
+        if (!campanasSuyas) return;
+        supabase.auth.getSession().then(({ data: { session } }) => campanasSuyas.split(',').forEach(c => {
+            fetch(`${API_URL}/admin/productos?campana=${c}`, { headers: { Authorization: `Bearer ${session?.access_token}` } })
+                .then(r => r.json()).then(d => Array.isArray(d) && setCatalogos(t => ({ ...t, [c]: d.filter((x: any) => !x.deshabilitado && !x.oculto) }))).catch(() => {});
+        }));
+    }, [campanasSuyas]);
 
     /** Empieza a editar una linea con sus valores actuales. */
     const editar = (p: any, l: any) => {
+        const catalogo = catalogoDe(p.id);
         const prod = catalogo.find(x => x.id === l.producto_id) || catalogo.find(x => (x.modelos || []).some((m: any) => figuraDe(m.nombre, x.nombre) === l.modelo));
         setEdit({ pedido: p.id, linea: l.id, producto: prod?.id || l.producto_id, modelo: l.modelo, color: l.color,
                   nombre: l.personalizacion && l.personalizacion !== 'Sin texto' ? l.personalizacion : '', cantidad: l.cantidad || 1 });
@@ -149,7 +157,7 @@ export default function PerfilUsuarioAdmin() {
     };
     /** Empieza a añadir una bola nueva a un pedido. */
     const nuevaBola = (p: any) => {
-        const prod = catalogo[0];
+        const prod = catalogoDe(p.id)[0];
         if (!prod) { Toast.show({ type: 'error', text1: 'Todavía no se ha cargado el catálogo' }); return; }
         const m = (prod.modelos || [])[0];
         setEdit({ pedido: p.id, linea: 'nueva', producto: prod.id, modelo: m ? figuraDe(m.nombre, prod.nombre) : '', color: (prod.colores || [])[0] || '', nombre: '', cantidad: 1 });
@@ -179,6 +187,7 @@ export default function PerfilUsuarioAdmin() {
 
     /** Panel para cambiar una bola o añadir una nueva a un pedido. */
     const panelBola = () => {
+                                            const catalogo = catalogoDe(edit.pedido);
                                             const prodActual = catalogo.find(x => x.id === edit.producto);
                                             const chip = (activo: boolean) => ({ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, backgroundColor: activo ? '#2563eb' : '#e2e8f0' });
                                             return (
@@ -299,6 +308,8 @@ export default function PerfilUsuarioAdmin() {
 
     if (cargando) return <ActivityIndicator size="large" color="#3b82f6" style={{ marginTop: 50 }} />;
     if (!datos) return <Text style={{ margin: 30, color: '#475569' }}>{error || 'No se pudo cargar el perfil.'}</Text>;
+    // Primero los de la campaña de la tienda y luego los de las antiguas, la más nueva antes
+    const pedidosPorCampana = [...datos.pedidos].sort((a: any, b: any) => Number(!!b.campana?.activa) - Number(!!a.campana?.activa) || b.campana_id - a.campana_id);
 
     const u = datos.usuario;
     const activos = datos.pedidos.filter((p: any) => p.estado !== 'Cancelado');
@@ -393,11 +404,14 @@ export default function PerfilUsuarioAdmin() {
                 <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#0f172a', marginTop: 22, marginBottom: 10 }}>Pedidos</Text>
                 {datos.pedidos.length === 0 ? <Text style={{ color: '#64748b' }}>Todavía no ha hecho ningún pedido.</Text> : null}
 
-                {datos.pedidos.map((p: any) => {
+                {pedidosPorCampana.map((p: any, i: number) => {
                     const editable = p.estado !== 'Cancelado';
                     const anulable = p.estado === 'Pendiente' && !p.pagado;
+                    const cambiaCampana = i === 0 || pedidosPorCampana[i - 1].campana_id !== p.campana_id;
                     return (
-                        <View key={p.id} style={{ backgroundColor: '#fff', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12, opacity: p.estado === 'Cancelado' ? 0.65 : 1 }}>
+                        <Fragment key={p.id}>
+                        {cambiaCampana && p.campana ? <Text style={{ color: '#475569', fontWeight: '700', marginTop: i ? 10 : 0, marginBottom: 8 }}>{p.campana.nombre}</Text> : null}
+                        <View style={{ backgroundColor: '#fff', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 12, opacity: p.estado === 'Cancelado' ? 0.65 : 1 }}>
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
                                 <Text style={{ fontWeight: 'bold', color: '#0f172a', fontSize: 16 }}>{p.codigo}</Text>
                                 <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
@@ -435,12 +449,10 @@ export default function PerfilUsuarioAdmin() {
                                                         <Ionicons name={(l.pagadas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.pagadas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
                                                         <Text style={{ color: '#475569', fontSize: 12 }}>Pagado</Text>
                                                     </Pressable>
-                                                    {l.personalizacion && l.personalizacion !== 'Sin texto' ? (
-                                                        <Pressable onPress={() => empaquetar(`/admin/lineas/${l.id}/hechas`, { hechas: (l.hechas || 0) >= (l.cantidad || 1) ? 0 : (l.cantidad || 1) })} accessibilityRole="checkbox" accessibilityLabel="Hecha" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 6 }}>
-                                                            <Ionicons name={(l.hechas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.hechas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
-                                                            <Text style={{ color: '#475569', fontSize: 12 }}>Hecha</Text>
-                                                        </Pressable>
-                                                    ) : null}
+                                                    <Pressable onPress={() => empaquetar(`/admin/lineas/${l.id}/hechas`, { hechas: (l.hechas || 0) >= (l.cantidad || 1) ? 0 : (l.cantidad || 1) })} accessibilityRole="checkbox" accessibilityLabel="Hecha" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 6 }}>
+                                                        <Ionicons name={(l.hechas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.hechas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
+                                                        <Text style={{ color: '#475569', fontSize: 12 }}>Hecha</Text>
+                                                    </Pressable>
                                                     <Pressable onPress={() => empaquetar(`/admin/lineas/${l.id}/empaquetadas`, { valor: (l.empaquetadas || 0) >= (l.cantidad || 1) ? 0 : (l.cantidad || 1) })} accessibilityRole="checkbox" accessibilityLabel="Empaquetado" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 6 }}>
                                                         <Ionicons name={(l.empaquetadas || 0) >= (l.cantidad || 1) ? 'checkbox' : 'square-outline'} size={22} color={(l.empaquetadas || 0) >= (l.cantidad || 1) ? '#15803d' : '#94a3b8'} />
                                                         <Text style={{ color: '#475569', fontSize: 12 }}>Empaquetado</Text>
@@ -470,6 +482,7 @@ export default function PerfilUsuarioAdmin() {
                                 <Text style={{ color: '#64748b', fontSize: 12, marginTop: 8 }}>{p.pagado ? 'Está pagado: puedes cambiar bolas, pero para anularlo entero no tiene que estar pagado.' : 'Puedes cambiar bolas. Para anularlo entero tiene que estar Pendiente.'}</Text>
                             ) : null}
                         </View>
+                        </Fragment>
                     );
                 })}
             </View>

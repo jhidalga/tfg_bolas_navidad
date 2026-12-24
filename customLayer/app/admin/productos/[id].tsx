@@ -11,6 +11,7 @@ import { useEstilos } from '../../../lib/responsive';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { useConfirmar } from '../../../componentes/confirmar';
+import { useCampana } from '../../../lib/campana';
 
 /**
  * Pantalla de administración para editar un producto existente.
@@ -24,8 +25,10 @@ export default function DetalleProductoAdmin() {
     const { id } = useLocalSearchParams();
     const router = useRouter();
     const { confirmar, dialogo } = useConfirmar();
+    const { recargar } = useCampana();
+    const [campana, setCampana] = useState('');
     const [cargando, setCargando] = useState(true);
-    const [form, setForm] = useState({ nombre: '', descripcion: '', precio: '', precio_personalizacion: '', deshabilitado: false, oculto: false, personalizable: false, en_oferta: true, precio_anterior: '' });
+    const [form, setForm] = useState({ nombre: '', descripcion: '', precio: '', precio_personalizacion: '', deshabilitado: false, oculto: false, personalizable: false, en_oferta: true, precio_anterior: '', coste: '' });
     const [modelos, setModelos] = useState<any[]>([]);
     const [nuevosModelos, setNuevosModelos] = useState<any[]>([]);
     const [seleccionados, setSeleccionados] = useState<string[]>([]);
@@ -42,7 +45,7 @@ export default function DetalleProductoAdmin() {
      */
     const cargarProducto = async () => {
         const { data: { session } } = await supabase.auth.getSession();
-        const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/productos/${id}?incluir_ocultos=true`, {
+        const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/productos/${id}`, {
             headers: { 'Authorization': `Bearer ${session?.access_token}` }
         });
         if (res.ok) {
@@ -56,8 +59,10 @@ export default function DetalleProductoAdmin() {
                 oculto: datos.oculto,
                 personalizable: datos.personalizable,
                 en_oferta: datos.en_oferta !== false,
-                precio_anterior: datos.precio_anterior ? datos.precio_anterior.toString() : ''
+                precio_anterior: datos.precio_anterior ? datos.precio_anterior.toString() : '',
+                coste: datos.coste == null ? '' : datos.coste.toString()
             });
+            setCampana(datos.campanas?.nombre || '');
             setModelos(datos.modelos || []);
             setCargando(false);
         }
@@ -73,7 +78,8 @@ export default function DetalleProductoAdmin() {
             ...form,
             precio: parseFloat(form.precio) || 0,
             precio_personalizacion: parseFloat(form.precio_personalizacion) || 0,
-            precio_anterior: parseFloat(form.precio_anterior) || 0
+            precio_anterior: parseFloat(form.precio_anterior) || 0,
+            coste: form.coste.trim() ? parseFloat(form.coste) || 0 : null
         };
 
         const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/productos/${id}`, {
@@ -83,6 +89,7 @@ export default function DetalleProductoAdmin() {
         });
         if (res.ok) {
             triggerToast("Producto actualizado correctamente");
+            recargar();
         } else {
             triggerToast("Error al actualizar el producto", "error");
         }
@@ -226,6 +233,7 @@ export default function DetalleProductoAdmin() {
                 {/* INFORMACION GENERAL */}
                 <View style={styles.tarjeta}>
                     <Text style={styles.tituloSeccion}>Información General</Text>
+                    {campana ? <Text style={{ color: '#64748b', marginTop: -6, marginBottom: 12 }}>Campaña {campana}</Text> : null}
 
                     <View style={styles.filaInputs}>
                         <View style={styles.inputGroup}>
@@ -241,7 +249,19 @@ export default function DetalleProductoAdmin() {
                                 onChangeText={t => setForm({ ...form, precio: t.replace(',', '.') })} 
                             />
                         </View>
+                        <View style={[styles.inputGroup, styles.grupoPrecio]}>
+                            <Text style={styles.label}>Coste (€)</Text>
+                            <TextInput
+                                style={styles.input}
+                                keyboardType="numeric"
+                                value={form.coste}
+                                onChangeText={t => setForm({ ...form, coste: t.replace(',', '.').replace(/[^0-9.]/g, '') })}
+                                placeholder="Ej: 0.18"
+                                accessibilityLabel="Coste"
+                            />
+                        </View>
                     </View>
+                    <Text style={{ color: '#64748b', fontSize: 12, marginTop: -8, marginBottom: 16 }}>El coste es lo que cuesta hacerlo. Solo lo ves tú y sale en la hoja de gastos.</Text>
 
                     <View style={[styles.inputGroup, { marginBottom: 20 }]}>
                         <Text style={styles.label}>Descripción</Text>

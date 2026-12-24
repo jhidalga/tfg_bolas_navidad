@@ -13,6 +13,7 @@ import { useEstilos, useEsMovilWeb } from '../lib/responsive';
 import { supabase } from '../lib/supabase';
 import { avisarCarrito } from '../lib/contadorCarrito';
 import { euros, plural } from '../lib/formato';
+import { traducirError } from '../lib/errores';
 import { tc } from '../lib/tema';
 import { aEnlace } from '../lib/enlace';
 
@@ -197,10 +198,11 @@ export default function PantallaCarrito() {
                     setCarrito([]); setNota("");
                     router.push('/pedidos');
                 } else {
+                    const fallo = await response.json().catch(() => ({}));
                     Toast.show({
                         type: 'error',
-                        text1: 'Error',
-                        text2: 'Error al crear el pedido.'
+                        text1: 'No se pudo hacer el pedido',
+                        text2: traducirError(fallo.detail, 'Inténtalo de nuevo.')
                     });
                 }
             }

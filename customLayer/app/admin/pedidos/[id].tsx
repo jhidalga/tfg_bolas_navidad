@@ -18,6 +18,15 @@ const figuraDe = (modelo?: string, producto?: string) =>
     !modelo || /^(base|unico|único)$/i.test(modelo.trim()) ? (producto || modelo || '') : modelo;
 const boton = (color: string) => ({ backgroundColor: color, paddingVertical: 9, paddingHorizontal: 14, borderRadius: 8 });
 
+/** La figura con su nombre puesto. Si todavía no tiene 3MF en la web, sale la foto del producto. */
+function FotoFigura({ uri, foto }: { uri: string; foto?: string }) {
+    const [sinDibujo, setSinDibujo] = useState(false);
+    return (
+        <Image source={{ uri: sinDibujo && foto ? foto : uri }} onError={() => setSinDibujo(true)} resizeMode="contain"
+            style={{ width: 110, height: 110, backgroundColor: '#fff', borderRadius: 8 }} />
+    );
+}
+
 /**
  * Pantalla de administración para ver los detalles de un pedido específico.
  * Recupera la información completa de la transacción a través de la API usando 
@@ -64,8 +73,16 @@ export default function DetallesPedidoAdmin() {
         };
 
         cargarDetalleRef.current();
-        fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/productos`).then(r => r.json()).then(d => Array.isArray(d) && setCatalogo(d.filter((x: any) => !x.deshabilitado))).catch(() => {});
     }, [id]);
+
+    // Para cambiar bolas salen los productos de la campaña del pedido, no los de la tienda
+    const campanaPedido = datos?.pedido?.campana_id;
+    useEffect(() => {
+        if (!campanaPedido) return;
+        supabase.auth.getSession().then(({ data: { session } }) =>
+            fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/productos?campana=${campanaPedido}`, { headers: { 'Authorization': `Bearer ${session?.access_token}` } })
+                .then(r => r.json()).then(d => Array.isArray(d) && setCatalogo(d.filter((x: any) => !x.deshabilitado && !x.oculto))).catch(() => {}));
+    }, [campanaPedido]);
 
     const API = process.env.EXPO_PUBLIC_API_URL || '';
 
@@ -299,7 +316,7 @@ export default function DetallesPedidoAdmin() {
             </Pressable>
 
             <Text style={styles.titulo}>Pedido de {etiquetaPedido(datos.usuario || datos.pedido.usuarios, datos.pedido.id, datos.numero)}</Text>
-            <Text style={{ fontSize: 12, color: '#9ca3af', marginTop: -8, marginBottom: 12 }}>#{datos.pedido.id.slice(0,8).toUpperCase()}</Text>
+            <Text style={{ fontSize: 12, color: '#9ca3af', marginTop: -8, marginBottom: 12 }}>{datos.pedido.campanas ? `${datos.pedido.campanas.nombre} · ` : ''}#{datos.pedido.id.slice(0,8).toUpperCase()}</Text>
             {datos.pedido.user_id ? (
                 <Pressable
                     style={{ backgroundColor: '#eff6ff', borderColor: '#2563eb', borderWidth: 1, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10, alignSelf: 'flex-start', marginBottom: 10 }}
@@ -355,11 +372,7 @@ export default function DetallesPedidoAdmin() {
                 return (
                     <View key={index} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e5e7eb', padding: 12, width: edit?.linea === prod.id ? '100%' : 380, maxWidth: '100%' }}>
                         {nombrada ? (
-                            <Image
-                                source={{ uri: `${API}/api/preview?modelo=${encodeURIComponent(prod.modelo)}&nombre=${encodeURIComponent(textoBola)}` }}
-                                style={{ width: 110, height: 110, backgroundColor: '#fff', borderRadius: 8 }}
-                                resizeMode="contain"
-                            />
+                            <FotoFigura uri={`${API}/api/preview?modelo=${encodeURIComponent(prod.modelo)}&nombre=${encodeURIComponent(textoBola)}`} foto={prod.productos?.modelos?.[0]?.imagen} />
                         ) : null}
 
                         <View style={{ flex: 1, gap: 2 }}>

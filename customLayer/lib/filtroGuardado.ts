@@ -30,9 +30,19 @@ export function useFiltroGuardado<T>(clave: string, inicial: T) {
     return [valor, setValor] as const;
 }
 
-/** Devuelve true solo la primera vez. Sirve para no reiniciar la pagina al volver a una lista. */
-export function useEsPrimeraVez() {
-    const primera = useRef(true);
-    useEffect(() => { primera.current = false; }, []);
-    return primera;
+/** Quita todos los filtros guardados. Se usa al cambiar de campaña, para no llegar a la otra en la página 5 o con un curso que no tiene. */
+export function olvidarFiltros() {
+    Object.keys(memoria).forEach(k => delete memoria[k]);
+    try {
+        Object.keys(window.sessionStorage).filter(k => k.startsWith('filtro:')).forEach(k => window.sessionStorage.removeItem(k));
+    } catch (e) { /* sin almacenamiento */ }
+}
+
+/** Hace algo cuando cambia uno de esos valores, pero no al entrar en la pantalla. Sirve para volver a la página 1 al filtrar sin perder la página al volver a la lista. */
+export function useAlCambiar(hacer: () => void, valores: any[]) {
+    const recienLlegado = useRef(true);
+    useEffect(() => {
+        if (recienLlegado.current) { recienLlegado.current = false; return; }
+        hacer();
+    }, valores);
 }

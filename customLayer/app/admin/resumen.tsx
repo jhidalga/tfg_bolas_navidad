@@ -9,6 +9,7 @@ import Toast from 'react-native-toast-message';
 import Desplegable from '../../componentes/desplegable';
 import { useDepartamentos, useGrupos } from '../../lib/cursos';
 import { useFiltroGuardado } from '../../lib/filtroGuardado';
+import { paraFichero, porCampana, useCampana } from '../../lib/campana';
 
 const API_URL = `${process.env.EXPO_PUBLIC_API_URL || ''}/api`;
 
@@ -42,8 +43,11 @@ const COLUMNAS: { clave: Columna; titulo: string; ancho: number; numero?: boolea
  * tickets, bolas y total gastado. Abajo va la suma de todos los tickets.
  * Se puede buscar, filtrar por curso, ordenar por columna y descargar en CSV.
  */
-export default function ResumenAdmin() {
+export default porCampana(ResumenAdmin);
+
+function ResumenAdmin() {
     const movil = useEsMovilWeb();
+    const { vista, conCampana } = useCampana();
     const [cargando, setCargando] = useState(true);
     const [filas, setFilas] = useState<Fila[]>([]);
     const [modelos, setModelos] = useState<string[]>([]);
@@ -58,7 +62,7 @@ export default function ResumenAdmin() {
             const { data: { session } } = await supabase.auth.getSession();
             if (!session) return;
             try {
-                const res = await fetch(`${API_URL}/admin/resumen`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+                const res = await fetch(conCampana(`${API_URL}/admin/resumen`), { headers: { Authorization: `Bearer ${session.access_token}` } });
                 const datos = await res.json().catch(() => ({}));
                 if (res.ok) { setFilas(datos.filas || []); setModelos(datos.modelos || []); }
                 else Toast.show({ type: 'error', text1: traducirError(datos.detail, 'No se pudo cargar el resumen') });
@@ -135,7 +139,7 @@ export default function ResumenAdmin() {
         if (Platform.OS === 'web') {
             const enlace = document.createElement('a');
             enlace.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-            enlace.setAttribute('download', 'resumen_pedidos.csv');
+            enlace.setAttribute('download', `resumen_pedidos${paraFichero(vista)}.csv`);
             document.body.appendChild(enlace);
             enlace.click();
             document.body.removeChild(enlace);

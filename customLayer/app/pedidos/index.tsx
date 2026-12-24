@@ -1,5 +1,5 @@
 import { etiquetaPedido } from '../../lib/etiquetaPedido';
-import React, { useEffect, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { View, Text, ScrollView, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
 import Navbar from '../../componentes/navbar'; 
@@ -11,6 +11,13 @@ import { euros, fechaCorta, plural } from '../../lib/formato';
 import { Ionicons } from '@expo/vector-icons';
 import { tc } from '../../lib/tema';
 import { aEnlace } from '../../lib/enlace';
+
+/** Junta los pedidos de cada campaña, en el orden en que vienen: los nuevos primero. */
+const porCampana = (pedidos: any[]): [string, any[]][] => {
+    const grupos = new Map<string, any[]>();
+    pedidos.forEach(p => { const c = p.campanas?.nombre || ''; grupos.set(c, [...(grupos.get(c) || []), p]); });
+    return Array.from(grupos.entries());
+};
 
 /**
  * Pantalla que lista el historial de pedidos realizados por el usuario activo.
@@ -95,8 +102,12 @@ export default function MisPedidos() {
                         <Text style={styles.txtEstadoVacio}>Aún no has realizado ningún pedido.</Text>
                     </View>
                 ) : (
+                    porCampana(pedidos).map(([campana, suyos], _i, grupos) => (
+                    <Fragment key={campana}>
+                    {/* Con pedidos de una sola campaña no hace falta decir de cuál son */}
+                    {grupos.length > 1 ? <Text style={{ color: tc('#f1cf8a'), fontSize: 18, fontWeight: 'bold', marginTop: 8, marginBottom: 12, marginHorizontal: 4 }}>{campana}</Text> : null}
                     <View style={styles.gridTarjetas}>
-                        {pedidos.map((pedido, indice) => {
+                        {suyos.map((pedido) => {
                             const badge = getEstilosBadge(pedido.estado);
                             const cantidadProductos = pedido.detalles_pedido ? pedido.detalles_pedido.length : 0;
                             
@@ -107,7 +118,7 @@ export default function MisPedidos() {
                                         {...aEnlace(`/pedidos/${pedido.id}`, () => router.push(`/pedidos/${pedido.id}` as any))}
                                     >
                                         <View style={styles.filaTop}>
-                                            <Text style={styles.idPedido}>{etiquetaPedido(pedido.usuarios, pedido.id, pedidos.length - indice)}</Text>
+                                            <Text style={styles.idPedido}>{etiquetaPedido(pedido.usuarios, pedido.id, pedido.numero)}</Text>
                                             <View style={[styles.badgeEstado, badge.bg]}>
                                                 <Text style={[styles.txtBadgeEstado, badge.txt]}>
                                                     {pedido.estado}
@@ -136,6 +147,8 @@ export default function MisPedidos() {
                             );
                         })}
                     </View>
+                    </Fragment>
+                    ))
                 )}
             </ScrollView>
         </View>

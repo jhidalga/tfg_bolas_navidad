@@ -1,4 +1,4 @@
-import { View, Text, Pressable, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { Slot, useRouter, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
@@ -9,6 +9,8 @@ import Toast from 'react-native-toast-message';
 import FontAwesome5 from '@expo/vector-icons/build/FontAwesome5';
 import { Ionicons } from '@expo/vector-icons';
 import { aEnlace } from '../../lib/enlace';
+import { ProveedorCampana } from '../../lib/campana';
+import BarraCampana from '../../componentes/barraCampana';
 
 /**
  * Componente Layout de seguridad y navegación para la sección de Administración.
@@ -34,6 +36,9 @@ export default function AdminLayout() {
     const esRutaAvisos = segments.includes('avisos');
     const esRutaDeptos = segments.includes('departamentos');
     const esRutaCursos = segments.includes('cursos');
+    const esRutaCampanas = segments.includes('campanas');
+    // Estas pantallas cambian según la campaña. En la ficha de un pedido, una persona o un producto no hace falta.
+    const conBarra = !segments.includes('[id]') && (esRutaPedidos || esRutaProductos || esRutaUsuarios || esRutaResumen || esRutaPagos || esRutaHoja || segments.includes('impresion'));
 
     useEffect(() => {
         /**
@@ -84,6 +89,7 @@ export default function AdminLayout() {
     }
 
     return (
+        <ProveedorCampana>
         <View style={styles.container}>
             <View style={styles.headerMovil}>
                 <TouchableOpacity onPress={() => setMenuVisible(true)}>
@@ -99,7 +105,7 @@ export default function AdminLayout() {
             <View style={[styles.sidebar, !menuVisible && styles.sidebarOculto]}>
                 <Text style={styles.logo}>PANEL ADMIN</Text>
                 
-                <View style={styles.menu}>
+                <ScrollView style={styles.menu} showsVerticalScrollIndicator={false}>
                     <Pressable 
                         style={[styles.opcion, esRutaPedidos && styles.activa]} 
                         {...aEnlace('/admin', () => { setMenuVisible(false); router.push('/admin' as any); })}
@@ -137,6 +143,12 @@ export default function AdminLayout() {
                         <Text style={[styles.texto, esRutaHoja && styles.textoActivo]}><FontAwesome5 name="coins" size={24} color="white" /> Hoja de gastos</Text>
                     </Pressable>
                     <Pressable 
+                        style={[styles.opcion, esRutaCampanas && styles.activa]} 
+                        {...aEnlace('/admin/campanas', () => { setMenuVisible(false); router.push('/admin/campanas' as any); })}
+                    >
+                        <Text style={[styles.texto, esRutaCampanas && styles.textoActivo]}><FontAwesome5 name="layer-group" size={24} color="white" /> Campañas</Text>
+                    </Pressable>
+                    <Pressable 
                         style={[styles.opcion, esRutaTema && styles.activa]} 
                         {...aEnlace('/admin/tema', () => { setMenuVisible(false); router.push('/admin/tema' as any); })}
                     >
@@ -160,7 +172,7 @@ export default function AdminLayout() {
                     >
                         <Text style={[styles.texto, esRutaCursos && styles.textoActivo]}><FontAwesome5 name="graduation-cap" size={24} color="white" /> Cursos</Text>
                     </Pressable>
-                </View>
+                </ScrollView>
                 
                 <Pressable style={styles.btnVolver} onPress={() => { setMenuVisible(false); router.replace('/inicio' as any); }}>
                     <Text style={styles.textoVolver}>  Ir a la tienda</Text>
@@ -168,10 +180,12 @@ export default function AdminLayout() {
             </View>
             
             <View style={styles.contenido}>
+                {conBarra ? <BarraCampana /> : null}
                 <Slot />
             </View>
             
             <Toast position='top' topOffset={40} />
         </View>
+        </ProveedorCampana>
     );
 }
