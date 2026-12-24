@@ -1,4 +1,5 @@
 import { ComponentType, createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Toast from 'react-native-toast-message';
 import { supabase } from './supabase';
 import { olvidarFiltros } from './filtroGuardado';
 import type { NombreTema } from './tema';
@@ -57,13 +58,15 @@ export function ProveedorCampana({ children }: { children: ReactNode }) {
         if (!session) return;
         try {
             const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL || ''}/api/admin/campanas`, { headers: { Authorization: `Bearer ${session.access_token}` } });
-            if (!res.ok) return;
+            if (!res.ok) throw new Error('fallo');
             const lista: Campana[] = await res.json();
             setCampanas(lista);
             // Si la elegida ya no existe, o ahora es la de la tienda, se vuelve a la de la tienda
             const guardada = leerVista();
             if (guardada && !lista.some(c => c.id === guardada && !c.activa)) ver(null);
-        } catch { /* sin conexión: se queda la lista que había */ }
+        } catch {
+            Toast.show({ type: 'error', text1: 'No se pudieron cargar las campañas', text2: 'Recarga la página.' });
+        }
     }, [ver]);
 
     useEffect(() => { recargar(); }, [recargar]);

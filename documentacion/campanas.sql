@@ -50,6 +50,7 @@ begin
     if auth.uid() is null and new.campana_id is not null then
         return new;
     end if;
+    new.curso := null;
     new.campana_id := public.campana_activa();
     if new.campana_id is null then
         raise exception 'No hay ninguna campaña abierta';
@@ -62,10 +63,24 @@ create trigger pedidos_poner_campana before insert on public.pedidos
     for each row execute function public.poner_campana_pedido();
 alter table public.pedidos alter column campana_id set not null;
 
+-- Las bolas de un pedido son siempre productos de su misma campaña
+create or replace function public.misma_campana()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+    if (select campana_id from public.productos where id = new.producto_id) is distinct from (select campana_id from public.pedidos where id = new.pedido_id) then
+        raise exception 'Ese producto es de otra campaña';
+    end if;
+    return new;
+end;
+$$;
+
 alter table public.productos add column if not exists campana_id bigint references public.campanas(id);
 update public.productos set campana_id = public.campana_activa() where campana_id is null;
 alter table public.productos alter column campana_id set default public.campana_activa();
 alter table public.productos alter column campana_id set not null;
+drop trigger if exists detalles_misma_campana on public.detalles_pedido;
+create trigger detalles_misma_campana before insert or update of producto_id on public.detalles_pedido
+    for each row execute function public.misma_campana();
 
 -- Lo que se prepara para una campaña sin abrir solo lo ve el admin
 drop policy if exists "productos: nada sin abrir (visitas)" on public.productos;

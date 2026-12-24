@@ -360,7 +360,8 @@ def _respuesta_3mf_pedido(pedido_id: str, detalles: list, detalle: Optional[str]
                             headers={"Content-Disposition": f'attachment; filename="{nombre_fichero(fila["modelo"], fila["personalizacion"])}"'})
         if not lineas:
             raise HTTPException(status_code=404, detail="El pedido no tiene bolas que imprimir")
-        datos = zip_pedido([(d["modelo"], d["personalizacion"], d.get("cantidad") or 1) for d in lineas])
+        con, sin = _separar_3mf(lineas)
+        datos = _anotar_faltan(zip_pedido([(d["modelo"], d["personalizacion"], d.get("cantidad") or 1) for d in con]), sin)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return Response(content=datos, media_type="application/zip",
@@ -447,13 +448,34 @@ def _zip_pack(unidades: list):
     return zip_lineas(items)
 
 
+def _separar_3mf(lineas: list):
+    """Lineas con figura 3D en la web y lineas sin ella. Si ninguna la tiene, se avisa."""
+    con = [l for l in lineas if figura_para(l["modelo"] or "")]
+    sin = [l for l in lineas if not figura_para(l["modelo"] or "")]
+    if not con:
+        raise ValueError(f"Todavía no hay figura 3D para '{sin[0]['modelo']}'")
+    return con, sin
+
+
+def _anotar_faltan(datos: bytes, sin: list) -> bytes:
+    """Mete en el zip un FALTAN.txt con las figuras que no se han podido generar."""
+    if not sin:
+        return datos
+    import io, zipfile
+    b = io.BytesIO(datos)
+    with zipfile.ZipFile(b, "a") as z:
+        z.writestr("FALTAN.txt", "Sin figura 3D en la web:\n" + "\n".join(f'- {l["modelo"]} "{l["personalizacion"] or "sin texto"}" x{l.get("cantidad") or 1}' for l in sin))
+    return b.getvalue()
+
+
 def _zip_cola(grupo: dict):
     items = []
-    for l in grupo["lineas"]:
+    con, sin = _separar_3mf(grupo["lineas"])
+    for l in con:
         quien = "".join(ch if ch.isalnum() else "_" for ch in (l.get("cliente") or "sin_cliente")).strip("_") or "sin_cliente"
         fn = f'{quien}_{l["pedido"]}_{nombre_fichero(l["modelo"], l["personalizacion"], l["cantidad"])}'
         items.append((fn, l["modelo"], l["personalizacion"]))
-    return zip_lineas(items)
+    return _anotar_faltan(zip_lineas(items), sin)
 
 
 def _respuesta_cola(grupos: list, color: Optional[str], cliente: Optional[str] = None, pack: Optional[int] = None, orden: str = "antiguos", formato: str = "3mf"):
@@ -3122,7 +3144,12 @@ def crear_campana(datos: CampanaDatos, authorization: Optional[str] = Header(Non
     try:
         cliente = _exigir_admin(authorization)
         fila = _datos_campana(datos)
-        fila["pestana"] = re.sub(r"[\[\]*?:/\\']", " ", fila["nombre"]).strip() or fila["nombre"]
+        base = pestana = re.sub(r"[\[\]*?:/\\']", " ", fila["nombre"]).strip() or fila["nombre"]
+        usadas = {c["pestana"].lower() for c in cliente.table("campanas").select("pestana").execute().data or []}
+        n = 2
+        while pestana.lower() in usadas:   # otra campaña se llamaba asi antes de cambiarle el nombre
+            pestana, n = f"{base} ({n})", n + 1
+        fila["pestana"] = pestana
         return _guardar_campana(cliente.table("campanas").insert(fila))[0]
     except HTTPException:
         raise
